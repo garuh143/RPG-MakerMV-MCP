@@ -1,0 +1,60 @@
+# CLAUDE.md
+
+This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
+
+## Build & Run
+
+```bash
+npm install          # installs deps AND triggers build via prepare script
+npm run build        # tsc compilation to dist/
+npm run dev          # tsc --watch
+node dist/index.js   # run the MCP server (reads RPGMAKER_PROJECT_PATH env var)
+```
+
+No test framework, linter, or formatter is configured. No `npm start` script exists.
+
+## Architecture
+
+This is an MCP (Model Context Protocol) server that lets AI clients read/write RPG Maker MZ & MV game project data (actors, skills, maps, events, etc.) via JSON file I/O.
+
+**Single-class design**: `RPGMakerServer` in `src/index.ts` creates an MCP `Server`, registers a flat array of tool definitions in `getToolDefinitions()`, and dispatches calls via a `switch(name)` block in `executeToolFunction()`.
+
+**Tool modules** (`src/tools/`): Each file exports stateless async functions. Every function takes `projectPath: string` as its first arg, reads JSON, mutates in memory, writes back. Modules: `actorTools.ts`, `itemTools.ts`, `skillTools.ts`, `mapTools.ts`, `systemTools.ts`.
+
+**Utilities** (`src/utils/`):
+- `fileHandler.ts` — JSON read/write helpers, path builders, project validation
+- `types.ts` — TypeScript interfaces for all RPG Maker data structures
+
+**Transport**: StdioServerTransport (stdin/stdout). Connects via `@modelcontextprotocol/sdk`.
+
+## Key Patterns
+
+- **New entity IDs**: `Array.reduce` to find `maxId`, then `maxId + 1`
+- **Delete**: Sets array element to `null` (RPG Maker convention). Skill deletion blocks IDs 1-2 (Attack/Guard).
+- **Search**: Loads full array, case-insensitive filter on `name`/`description`/`nickname`.
+- **ESM imports**: Must use `.js` extensions (Node16 module resolution with `"type": "module"`).
+- **MV support**: `validateProjectPath` accepts both `game.rmmzproject` (MZ) and `Game.rpgproject` (MV). Core data JSON format is shared between both engines.
+
+## Configuration
+
+Required env var: `RPGMAKER_PROJECT_PATH` — absolute path to an RPG Maker project directory.
+
+The `.mcp.json` in the project root registers this server for Claude Code. The `claude_desktop_config.json` (at `%APPDATA%\Claude\`) registers it for Claude Desktop — these are separate environments with separate configs.
+
+## Tool Inventory (28 exposed via MCP)
+
+| Category | Count | Examples |
+|----------|-------|---------|
+| Actor | 5 | `get_actors`, `create_actor`, `search_actors` |
+| Item/Weapon/Armor | 5 | `get_items`, `get_weapons`, `update_item` |
+| Skill | 9 | `create_damage_skill`, `create_healing_skill`, `create_buff_skill`, `create_state_skill` |
+| Map/Event | 8 | `get_map`, `create_map_event`, `add_event_command` |
+| System | 8 | `get_game_title`, `set_variable_name`, `update_starting_position` |
+
+Note: Several exported functions in tool modules (e.g., `deleteActor`, `updateMap`, `setMapTile`, `createDebuffSkill`) are **not wired** as MCP tools — they exist in source but have no tool definitions or dispatch cases.
+
+## Caveats
+
+- The server modifies RPG Maker JSON files directly; the RPG Maker editor must be closed to avoid file conflicts.
+- Some tool modules export functions not yet exposed as MCP tools.
+- Skill creation helpers have Japanese default messages.
