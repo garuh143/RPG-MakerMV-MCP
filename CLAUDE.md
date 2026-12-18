@@ -24,18 +24,24 @@ This is an MCP (Model Context Protocol) server that lets AI clients read/write R
 
 **Utilities** (`src/utils/`):
 - `fileHandler.ts` — JSON read/write helpers, path builders, project validation
+- `toolSchema.ts` — validates tool `arguments` against the advertised `inputSchema` on every `tools/call`
+- `validate.ts` — runtime argument/`updates` validation helpers (integer/string checks, protected keys, non-empty updates)
 - `types.ts` — TypeScript interfaces for all RPG Maker data structures
 
 **Transport**: StdioServerTransport (stdin/stdout). Connects via `@modelcontextprotocol/sdk`.
 
 ## Key Patterns
 
-- **New entity IDs**: `Array.reduce` to find `maxId`, then `maxId + 1`
+- **New entity IDs**: `Array.reduce` to find `maxId`, then `maxId + 1`. Spread caller data *first* so the generated `id` always wins.
 - **Delete**: Sets array element to `null` (RPG Maker convention). Skill deletion blocks IDs 1-2 (Attack/Guard).
 - **Search**: Loads full array, case-insensitive filter on `name`/`description`/`nickname`.
 - **ESM imports**: Must use `.js` extensions (Node16 module resolution with `"type": "module"`).
 - **MV support**: `detectProject` accepts both `game.rmmzproject` (MZ) and `Game.rpgproject` (MV). Data lives in `<root>/data` for MZ and `<root>/www/data` for MV; `getDataPath`/`getMapPath` auto-detect via `resolveDataDirSync` (checks `data/System.json`, then `www/data/System.json`). Core data JSON format is shared between both engines.
 - **Startup validation**: `run()` calls `describeProjectProblem` and exits with code 1 on an invalid `RPGMAKER_PROJECT_PATH`; the same helper produces per-call error messages.
+- **Error results**: every failed `tools/call` returns `isError: true` with `Error: ...` text; argument schema mismatches return `isError: true` with `Invalid arguments for <tool>: ...`.
+- **`updates` safety**: all `update_*` handlers run `validateUpdates` — empty objects and `id` (plus map `data`/`events`) changes are rejected; other fields are merged as-is.
+- **Context-saving flags**: `get_map` accepts `compact` (omits tile array, returns `dataSummary`); `get_variables`/`get_switches` accept `nonEmptyOnly`.
+- **Skill defaults**: simplified skill creators leave `description` empty and use English `%1 uses <name>!` messages.
 
 ## Configuration
 
@@ -58,5 +64,5 @@ Note: Several exported functions in tool modules (e.g., `deleteActor`, `updateMa
 ## Caveats
 
 - The server modifies RPG Maker JSON files directly; the RPG Maker editor must be closed to avoid file conflicts.
-- Some tool modules export functions not yet exposed as MCP tools.
-- Skill creation helpers have Japanese default messages.
+- Some tool modules export functions not yet exposed as MCP tools (`deleteActor`, `updateMap`, `setMapTile`, `createDebuffSkill`, ...).
+- `get_map` includes the full tile array by default — use `compact: true` for large maps.

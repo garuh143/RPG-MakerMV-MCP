@@ -1,17 +1,18 @@
 import { readJsonFile, writeJsonFile, getMapPath, getDataPath } from '../utils/fileHandler.js';
-import { readFileSync, readdirSync, existsSync } from 'fs';
-import { join } from 'path';
-import { MapData, MapEvent, EventCommand } from '../utils/types.js';
+import { readdir } from 'fs/promises';
+import { validateUpdates } from '../utils/validate.js';
+import { MapData, MapEvent, EventCommand, EventPage } from '../utils/types.js';
 
 /**
  * Find the next available map ID by checking existing map files and MapInfos
  */
 export async function getNextMapId(projectPath: string): Promise<number> {
   const dataDir = getDataPath(projectPath, '');
-  const files = readdirSync(dataDir);
+  const files = await readdir(dataDir);
+  const mapFilePattern = /^Map(\d+)\.json$/;
   const mapIds = files
-    .filter(f => /^Map(\d{3})\.json$/.test(f) && f !== 'MapInfos.json')
-    .map(f => parseInt(f.match(/^Map(\d{3})\.json$/)![1], 10));
+    .filter(f => mapFilePattern.test(f))
+    .map(f => parseInt(f.match(mapFilePattern)![1], 10));
 
   if (mapIds.length === 0) return 1;
   return Math.max(...mapIds) + 1;
@@ -41,7 +42,8 @@ export async function createMap(
   const displayName = options.displayName || '';
   const scrollType = options.scrollType || 0;
   const disableDashing = options.disableDashing || false;
-  const encounterStep = options.encounterStep || 30;
+  // `??` so encounterStep: 0 (documented as "disable random encounters") is respected
+  const encounterStep = options.encounterStep ?? 30;
   const note = options.note || '';
   const parentId = options.parentId !== undefined ? options.parentId : 0;
   const mapName = options.name || '';
@@ -113,12 +115,42 @@ export async function createMap(
   return { mapId, map };
 }
 
+export interface CompactMapData extends Omit<MapData, 'data'> {
+  dataSummary: { length: number; width: number; height: number; layers: number };
+}
+
 /**
- * Get map data by ID
+ * Get map data by ID.
+ *
+ * With `compact: true` the large 1D tile array is omitted and replaced by a
+ * short summary, so listing/editing maps does not flood the model context.
  */
-export async function getMap(projectPath: string, mapId: number): Promise<MapData> {
+export async function getMap(
+  projectPath: string,
+  mapId: number,
+  options: { compact?: boolean }
+): Promise<CompactMapData>;
+export async function getMap(projectPath: string, mapId: number): Promise<MapData>;
+export async function getMap(
+  projectPath: string,
+  mapId: number,
+  options: { compact?: boolean } = {}
+): Promise<MapData | CompactMapData> {
   const mapPath = getMapPath(projectPath, mapId);
-  return await readJsonFile<MapData>(mapPath);
+  const map = await readJsonFile<MapData>(mapPath);
+  if (options.compact) {
+    const { data, ...rest } = map;
+    return {
+      ...rest,
+      dataSummary: {
+        length: data.length,
+        width: map.width,
+        height: map.height,
+        layers: data.length / (map.width * map.height || 1),
+      },
+    };
+  }
+  return map;
 }
 
 /**
@@ -138,7 +170,8 @@ export async function updateMap(
   updates: Partial<MapData>
 ): Promise<MapData> {
   const map = await getMap(projectPath, mapId);
-  const updatedMap = { ...map, ...updates };
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['data', 'events'], allowUnknown: true });
+  const updatedMap = { ...map, ...safeUpdates };
 
   const mapPath = getMapPath(projectPath, mapId);
   await writeJsonFile(mapPath, updatedMap);
@@ -181,7 +214,8 @@ export async function updateMapEvent(
     throw new Error(`Event ${eventId} not found on map ${mapId}`);
   }
 
-  map.events[eventId] = { ...map.events[eventId]!, ...updates };
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowUnknown: true });
+  map.events[eventId] = { ...map.events[eventId]!, ...safeUpdates, id: eventId };
 
   const mapPath = getMapPath(projectPath, mapId);
   await writeJsonFile(mapPath, map);
@@ -190,12 +224,68 @@ export async function updateMapEvent(
 }
 
 /**
- * Create a new event on a map
+ * Build a complete, editor-valid event page. RPG Maker expects every field,
+ * and the command list must end with the "end of list" command (code 0).
+ */
+export function createDefaultEventPage(overrides: Partial<EventPage> = {}): EventPage {
+  const { list: listOverride, moveRoute: routeOverride, ...rest } = overrides;
+  return {
+    conditions: {
+      actorId: 1,
+      actorValid: false,
+      itemId: 1,
+      itemValid: false,
+      selfSwitchCh: 'A',
+      selfSwitchValid: false,
+      switch1Id: 1,
+      switch1Valid: false,
+      switch2Id: 1,
+      switch2Valid: false,
+      variableId: 1,
+      variableValid: false,
+      variableValue: 0,
+      ...(overrides.conditions ?? {}),
+    },
+    directionFix: false,
+    image: {
+      characterIndex: 0,
+      characterName: '',
+      direction: 2,
+      pattern: 0,
+      tileId: 0,
+      ...(overrides.image ?? {}),
+    },
+    list: Array.isArray(listOverride) && listOverride.length > 0 ? listOverride : [{ code: 0, indent: 0, parameters: [] }],
+    moveFrequency: 3,
+    moveRoute: {
+      list: [{ code: 0, parameters: [] }],
+      repeat: true,
+      skippable: false,
+      wait: false,
+      ...(routeOverride ?? {}),
+    },
+    moveSpeed: 3,
+    moveType: 0,
+    priorityType: 1,
+    stepAnime: false,
+    through: false,
+    trigger: 0,
+    walkAnime: true,
+    ...rest,
+  };
+}
+
+/**
+ * Create a new event on a map.
+ *
+ * `pages` is optional: when omitted a single default page (with an empty,
+ * properly terminated command list) is generated so the model does not have
+ * to hand-write the full EventPage structure.
  */
 export async function createMapEvent(
   projectPath: string,
   mapId: number,
-  eventData: Omit<MapEvent, 'id'>
+  eventData: { name: string; x: number; y: number; note?: string; pages?: Partial<EventPage>[] }
 ): Promise<MapEvent> {
   const map = await getMap(projectPath, mapId);
 
@@ -204,9 +294,17 @@ export async function createMapEvent(
     return event && index > max ? index : max;
   }, 0);
 
+  const pages = eventData.pages && eventData.pages.length > 0
+    ? eventData.pages.map(p => createDefaultEventPage(p))
+    : [createDefaultEventPage()];
+
   const newEvent: MapEvent = {
+    name: eventData.name,
+    note: eventData.note ?? '',
+    x: eventData.x,
+    y: eventData.y,
+    pages,
     id: maxId + 1,
-    ...eventData
   };
 
   map.events[maxId + 1] = newEvent;

@@ -1,5 +1,11 @@
 import { readJsonFile, writeJsonFile, getDataPath } from '../utils/fileHandler.js';
-import { Item, Weapon, Armor, Skill } from '../utils/types.js';
+import { validateUpdates } from '../utils/validate.js';
+import { Item, Weapon, Armor } from '../utils/types.js';
+
+/** Fields that update_item / update_weapon / update_armor are allowed to change. */
+export const ITEM_UPDATE_KEYS = ['name', 'description', 'iconIndex', 'itypeId', 'price', 'consumable', 'scope', 'occasion', 'speed', 'successRate', 'repeats', 'tpGain', 'hitType', 'animationId', 'damage', 'effects', 'traits', 'note'] as const;
+export const WEAPON_UPDATE_KEYS = ['name', 'description', 'iconIndex', 'wtypeId', 'price', 'params', 'traits', 'etypeId', 'animationId', 'note'] as const;
+export const ARMOR_UPDATE_KEYS = ['name', 'description', 'iconIndex', 'atypeId', 'price', 'params', 'traits', 'etypeId', 'note'] as const;
 
 /**
  * Get all items from the project
@@ -26,12 +32,11 @@ export async function getArmors(projectPath: string): Promise<Armor[]> {
 }
 
 /**
- * Get all skills from the project
+ * Get all skills from the project.
+ * @deprecated Use skillTools.getSkills - kept as a thin re-export for callers
+ * that imported it from this module before the duplication was removed.
  */
-export async function getSkills(projectPath: string): Promise<Skill[]> {
-  const skillsPath = getDataPath(projectPath, 'Skills.json');
-  return await readJsonFile<Skill[]>(skillsPath);
-}
+export { getSkills } from './skillTools.js';
 
 /**
  * Get a specific item by ID
@@ -49,6 +54,12 @@ export async function updateItem(
   itemId: number,
   updates: Partial<Item>
 ): Promise<Item> {
+  const safeUpdates = validateUpdates(updates, {
+    protectedKeys: ['id'],
+    allowedKeys: ITEM_UPDATE_KEYS,
+    allowUnknown: true,
+  });
+
   const items = await getItems(projectPath);
   const itemIndex = items.findIndex(item => item && item.id === itemId);
 
@@ -56,7 +67,7 @@ export async function updateItem(
     throw new Error(`Item with ID ${itemId} not found`);
   }
 
-  items[itemIndex] = { ...items[itemIndex], ...updates };
+  items[itemIndex] = { ...items[itemIndex], ...safeUpdates, id: itemId };
 
   const itemsPath = getDataPath(projectPath, 'Items.json');
   await writeJsonFile(itemsPath, items);
@@ -65,11 +76,25 @@ export async function updateItem(
 }
 
 /**
+ * Default field values for a newly created item (mirrors the RPG Maker editor).
+ */
+const DEFAULT_ITEM: Omit<Item, 'id' | 'name'> = {
+  description: '',
+  iconIndex: 0,
+  itypeId: 1,
+  price: 0,
+  consumable: true,
+  effects: [],
+  traits: [],
+  note: ''
+};
+
+/**
  * Create a new item
  */
 export async function createItem(
   projectPath: string,
-  itemData: Omit<Item, 'id'>
+  itemData: Partial<Omit<Item, 'name'>> & Pick<Item, 'name'>
 ): Promise<Item> {
   const items = await getItems(projectPath);
 
@@ -77,9 +102,11 @@ export async function createItem(
     return item && item.id > max ? item.id : max;
   }, 0);
 
+  // Spread first so the auto-generated ID cannot be overridden by caller data.
   const newItem: Item = {
-    id: maxId + 1,
-    ...itemData
+    ...DEFAULT_ITEM,
+    ...itemData,
+    id: maxId + 1
   };
 
   items.push(newItem);
@@ -98,6 +125,8 @@ export async function updateWeapon(
   weaponId: number,
   updates: Partial<Weapon>
 ): Promise<Weapon> {
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: WEAPON_UPDATE_KEYS, allowUnknown: true });
+
   const weapons = await getWeapons(projectPath);
   const weaponIndex = weapons.findIndex(weapon => weapon && weapon.id === weaponId);
 
@@ -105,7 +134,7 @@ export async function updateWeapon(
     throw new Error(`Weapon with ID ${weaponId} not found`);
   }
 
-  weapons[weaponIndex] = { ...weapons[weaponIndex], ...updates };
+  weapons[weaponIndex] = { ...weapons[weaponIndex], ...safeUpdates, id: weaponId };
 
   const weaponsPath = getDataPath(projectPath, 'Weapons.json');
   await writeJsonFile(weaponsPath, weapons);
@@ -121,6 +150,8 @@ export async function updateArmor(
   armorId: number,
   updates: Partial<Armor>
 ): Promise<Armor> {
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: ARMOR_UPDATE_KEYS, allowUnknown: true });
+
   const armors = await getArmors(projectPath);
   const armorIndex = armors.findIndex(armor => armor && armor.id === armorId);
 
@@ -128,7 +159,7 @@ export async function updateArmor(
     throw new Error(`Armor with ID ${armorId} not found`);
   }
 
-  armors[armorIndex] = { ...armors[armorIndex], ...updates };
+  armors[armorIndex] = { ...armors[armorIndex], ...safeUpdates, id: armorId };
 
   const armorsPath = getDataPath(projectPath, 'Armors.json');
   await writeJsonFile(armorsPath, armors);
@@ -137,27 +168,11 @@ export async function updateArmor(
 }
 
 /**
- * Update a skill's data
+ * Update a skill's data.
+ * @deprecated Use skillTools.updateSkill - kept as a thin re-export for callers
+ * that imported it from this module before the duplication was removed.
  */
-export async function updateSkill(
-  projectPath: string,
-  skillId: number,
-  updates: Partial<Skill>
-): Promise<Skill> {
-  const skills = await getSkills(projectPath);
-  const skillIndex = skills.findIndex(skill => skill && skill.id === skillId);
-
-  if (skillIndex === -1) {
-    throw new Error(`Skill with ID ${skillId} not found`);
-  }
-
-  skills[skillIndex] = { ...skills[skillIndex], ...updates };
-
-  const skillsPath = getDataPath(projectPath, 'Skills.json');
-  await writeJsonFile(skillsPath, skills);
-
-  return skills[skillIndex];
-}
+export { updateSkill } from './skillTools.js';
 
 /**
  * Search items by name or description

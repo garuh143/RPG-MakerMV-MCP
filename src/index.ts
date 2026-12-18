@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 
+import { createRequire } from 'module';
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import {
@@ -9,6 +10,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 
 import { describeProjectProblem, detectProject } from './utils/fileHandler.js';
+import { validateToolArguments } from './utils/toolSchema.js';
 import * as actorTools from './tools/actorTools.js';
 import * as itemTools from './tools/itemTools.js';
 import * as mapTools from './tools/mapTools.js';
@@ -25,6 +27,15 @@ import * as skillTools from './tools/skillTools.js';
 // Global project path - should be set via environment variable
 const PROJECT_PATH = process.env.RPGMAKER_PROJECT_PATH || '';
 
+// Read the version from package.json so it is declared in one place only.
+const require = createRequire(import.meta.url);
+let SERVER_VERSION = '1.0.0';
+try {
+  SERVER_VERSION = require('../package.json').version || SERVER_VERSION;
+} catch {
+  // package.json unavailable (e.g. bundled) - keep the fallback
+}
+
 class RPGMakerServer {
   private server: Server;
   private projectPath: string;
@@ -33,7 +44,7 @@ class RPGMakerServer {
     this.server = new Server(
       {
         name: 'rpgmaker-mz-mv-server',
-        version: '1.0.0',
+        version: SERVER_VERSION,
       },
       {
         capabilities: {
@@ -80,10 +91,30 @@ class RPGMakerServer {
           throw new Error(problem);
         }
 
-        return await this.handleToolCall(request.params.name, request.params.arguments || {});
+        const toolName = request.params.name;
+        const args = request.params.arguments || {};
+
+        // Validate arguments against the advertised inputSchema before touching
+        // any file, so bad input (e.g. actorId: "1") fails loudly up front.
+        const tool = this.getToolDefinitions().find(t => t.name === toolName);
+        if (!tool) {
+          throw new Error(`Unknown tool: ${toolName}`);
+        }
+        try {
+          validateToolArguments(tool.inputSchema as any, args);
+        } catch (validationError) {
+          const message = validationError instanceof Error ? validationError.message : String(validationError);
+          return {
+            isError: true,
+            content: [{ type: 'text', text: `Invalid arguments for ${toolName}: ${message}` }],
+          };
+        }
+
+        return await this.handleToolCall(toolName, args);
       } catch (error) {
         const errorMessage = error instanceof Error ? error.message : String(error);
         return {
+          isError: true,
           content: [
             {
               type: 'text',
@@ -308,7 +339,7 @@ class RPGMakerServer {
           properties: {
             name: { type: 'string', description: 'Skill name' },
             stateId: { type: 'number', description: 'State ID (4=poison, 5=blind, 6=silence, 8=confusion, etc.)' },
-            chance: { type: 'number', description: 'Success chance (0.0-1.0)' },
+            chance: { type: 'number', description: 'Success chance in percent (0-100), e.g. 50 for a 50% chance' },
             mpCost: { type: 'number', description: 'MP cost' },
             scope: { type: 'number', description: 'Target scope (1=enemy single, 2=enemy all)' },
             description: { type: 'string', description: 'Skill description' },
@@ -366,13 +397,17 @@ class RPGMakerServer {
       // Map Tools
       {
         name: 'get_map',
-        description: 'Get map data by ID',
+        description: 'Get map data by ID. Pass compact=true to omit the large 1D tile array and return a small summary instead (recommended when you only need metadata/properties).',
         inputSchema: {
           type: 'object',
           properties: {
             mapId: {
               type: 'number',
               description: 'The ID of the map to retrieve',
+            },
+            compact: {
+              type: 'boolean',
+              description: 'When true, omit the tiles data array and return dataSummary instead (default: false)',
             },
           },
           required: ['mapId'],
@@ -424,7 +459,7 @@ class RPGMakerServer {
       },
       {
         name: 'create_map_event',
-        description: 'Create a new event on a map',
+        description: 'Create a new event on a map. pages is optional; if omitted a single default event page (with an empty, properly terminated command list) is generated.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -435,7 +470,7 @@ class RPGMakerServer {
             note: { type: 'string' },
             pages: { type: 'array' },
           },
-          required: ['mapId', 'name', 'x', 'y', 'pages'],
+          required: ['mapId', 'name', 'x', 'y'],
         },
       },
       {
@@ -496,7 +531,7 @@ class RPGMakerServer {
             },
             tilesetId: {
               type: 'number',
-              description: 'Tileset ID to use. 1=Overworld, 2=Outside, 3=Inside, 4=Dungeon, 5=SF Outside, 6=SF Inside (default: 2)',
+              description: 'Tileset ID to use. 1=Overworld, 2=Outside, 3=Inside, 4=Dungeon, 5=SF Outside, 6=SF Inside (default: 1)',
             },
             scrollType: {
               type: 'number',
@@ -571,7 +606,12 @@ class RPGMakerServer {
         description: 'Get all game variable names',
         inputSchema: {
           type: 'object',
-          properties: {},
+          properties: {
+            nonEmptyOnly: {
+              type: 'boolean',
+              description: 'Only return variables that have a name set (default: false)',
+            },
+          },
         },
       },
       {
@@ -591,7 +631,12 @@ class RPGMakerServer {
         description: 'Get all game switch names',
         inputSchema: {
           type: 'object',
-          properties: {},
+          properties: {
+            nonEmptyOnly: {
+              type: 'boolean',
+              description: 'Only return switches that have a name set (default: false)',
+            },
+          },
         },
       },
       {
@@ -675,14 +720,14 @@ class RPGMakerServer {
         return await itemTools.getWeapons(this.projectPath);
       case 'get_armors':
         return await itemTools.getArmors(this.projectPath);
-      case 'get_skills':
-        return await itemTools.getSkills(this.projectPath);
       case 'update_item':
         return await itemTools.updateItem(this.projectPath, args.itemId, args.updates);
       case 'search_items':
         return await itemTools.searchItems(this.projectPath, args.searchTerm);
 
       // Skill Tools
+      case 'get_skills':
+        return await skillTools.getSkills(this.projectPath);
       case 'get_skill':
         return await skillTools.getSkill(this.projectPath, args.skillId);
       case 'create_skill':
@@ -733,7 +778,7 @@ class RPGMakerServer {
 
       // Map Tools
       case 'get_map':
-        return await mapTools.getMap(this.projectPath, args.mapId);
+        return await mapTools.getMap(this.projectPath, args.mapId, { compact: args.compact === true });
       case 'get_map_infos':
         return await mapTools.getMapInfos(this.projectPath);
       case 'get_map_events':
@@ -764,12 +809,12 @@ class RPGMakerServer {
       case 'get_system':
         return await systemTools.getSystem(this.projectPath);
       case 'get_variables':
-        return await systemTools.getVariables(this.projectPath);
+        return await systemTools.getVariables(this.projectPath, { nonEmptyOnly: args.nonEmptyOnly === true });
       case 'set_variable_name':
         await systemTools.setVariableName(this.projectPath, args.variableId, args.name);
         return { success: true };
       case 'get_switches':
-        return await systemTools.getSwitches(this.projectPath);
+        return await systemTools.getSwitches(this.projectPath, { nonEmptyOnly: args.nonEmptyOnly === true });
       case 'set_switch_name':
         await systemTools.setSwitchName(this.projectPath, args.switchId, args.name);
         return { success: true };

@@ -1,5 +1,9 @@
 import { readJsonFile, writeJsonFile, getDataPath } from '../utils/fileHandler.js';
+import { validateUpdates } from '../utils/validate.js';
 import { Skill } from '../utils/types.js';
+
+/** Fields that update_skill is allowed to change (id is never updatable). */
+export const SKILL_UPDATE_KEYS = ['name', 'description', 'iconIndex', 'stypeId', 'mpCost', 'tpCost', 'scope', 'occasion', 'speed', 'successRate', 'repeats', 'tpGain', 'hitType', 'animationId', 'damage', 'effects', 'note', 'message1', 'message2', 'requiredWtypeId1', 'requiredWtypeId2', 'messageType', 'traits'] as const;
 
 /**
  * Get all skills from the project
@@ -103,6 +107,8 @@ export async function updateSkill(
   skillId: number,
   updates: Partial<Skill>
 ): Promise<Skill> {
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: SKILL_UPDATE_KEYS, allowUnknown: true });
+
   const skills = await getSkills(projectPath);
   const skillIndex = skills.findIndex(skill => skill && skill.id === skillId);
 
@@ -110,7 +116,7 @@ export async function updateSkill(
     throw new Error(`Skill with ID ${skillId} not found`);
   }
 
-  skills[skillIndex] = { ...skills[skillIndex], ...updates };
+  skills[skillIndex] = { ...skills[skillIndex], ...safeUpdates, id: skillId };
 
   const skillsPath = getDataPath(projectPath, 'Skills.json');
   await writeJsonFile(skillsPath, skills);
@@ -171,7 +177,7 @@ export async function createDamageSkill(
 ): Promise<Skill> {
   return await createSkill(projectPath, {
     name,
-    description: description || `${name}を使用する`,
+    description: description || '',
     mpCost,
     scope,
     damage: {
@@ -182,7 +188,7 @@ export async function createDamageSkill(
       critical: true
     },
     animationId: 1,
-    message1: `%1は${name}を放った！`,
+    message1: `%1 uses ${name}!`,
     stypeId: 1 // Magic
   });
 }
@@ -200,7 +206,7 @@ export async function createHealingSkill(
 ): Promise<Skill> {
   return await createSkill(projectPath, {
     name,
-    description: description || `${name}でHPを回復する`,
+    description: description || '',
     mpCost,
     scope,
     damage: {
@@ -211,7 +217,7 @@ export async function createHealingSkill(
       critical: false
     },
     animationId: 47,
-    message1: `%1は${name}を唱えた！`,
+    message1: `%1 casts ${name}!`,
     stypeId: 1,
     iconIndex: 72
   });
@@ -231,7 +237,7 @@ export async function createBuffSkill(
 ): Promise<Skill> {
   return await createSkill(projectPath, {
     name,
-    description: description || `${name}で能力を強化する`,
+    description: description || '',
     mpCost,
     scope,
     effects: [
@@ -243,7 +249,7 @@ export async function createBuffSkill(
       }
     ],
     animationId: 52,
-    message1: `%1は${name}を使った！`,
+    message1: `%1 uses ${name}!`,
     stypeId: 1,
     iconIndex: 73
   });
@@ -263,7 +269,7 @@ export async function createDebuffSkill(
 ): Promise<Skill> {
   return await createSkill(projectPath, {
     name,
-    description: description || `${name}で敵を弱体化する`,
+    description: description || '',
     mpCost,
     scope,
     effects: [
@@ -275,7 +281,7 @@ export async function createDebuffSkill(
       }
     ],
     animationId: 40,
-    message1: `%1は${name}を放った！`,
+    message1: `%1 uses ${name}!`,
     stypeId: 1,
     iconIndex: 74
   });
@@ -295,14 +301,15 @@ export async function createStateSkill(
 ): Promise<Skill> {
   return await createSkill(projectPath, {
     name,
-    description: description || `${name}で状態異常を付与する`,
+    description: description || '',
     mpCost,
     scope,
     effects: [
       {
-        code: 21, // Add state
+        code: 21, // Add state.
+        // value1 is a percentage (0-100) in RPG Maker, NOT 0.0-1.0
         dataId: stateId,
-        value1: chance,
+        value1: Math.max(0, Math.min(100, Math.round(chance))),
         value2: 0
       }
     ],
@@ -314,7 +321,7 @@ export async function createStateSkill(
       critical: false
     },
     animationId: 1,
-    message1: `%1は${name}を使った！`,
+    message1: `%1 uses ${name}!`,
     stypeId: 1
   });
 }

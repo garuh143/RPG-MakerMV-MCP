@@ -1,4 +1,5 @@
 import { readJsonFile, writeJsonFile, getDataPath } from '../utils/fileHandler.js';
+import { validateUpdates } from '../utils/validate.js';
 import { SystemData } from '../utils/types.js';
 
 /**
@@ -17,7 +18,8 @@ export async function updateSystem(
   updates: Partial<SystemData>
 ): Promise<SystemData> {
   const system = await getSystem(projectPath);
-  const updatedSystem = { ...system, ...updates };
+  const safeUpdates = validateUpdates(updates, { allowUnknown: true });
+  const updatedSystem = { ...system, ...safeUpdates };
 
   const systemPath = getDataPath(projectPath, 'System.json');
   await writeJsonFile(systemPath, updatedSystem);
@@ -28,9 +30,16 @@ export async function updateSystem(
 /**
  * Get game variables
  */
-export async function getVariables(projectPath: string): Promise<string[]> {
+export async function getVariables(
+  projectPath: string,
+  options: { nonEmptyOnly?: boolean } = {}
+): Promise<string[]> {
   const system = await getSystem(projectPath);
-  return system.variables;
+  const variables = system.variables ?? [];
+  if (options.nonEmptyOnly) {
+    return variables.filter(name => typeof name === 'string' && name.trim() !== '');
+  }
+  return variables;
 }
 
 /**
@@ -51,9 +60,16 @@ export async function setVariableName(
 /**
  * Get game switches
  */
-export async function getSwitches(projectPath: string): Promise<string[]> {
+export async function getSwitches(
+  projectPath: string,
+  options: { nonEmptyOnly?: boolean } = {}
+): Promise<string[]> {
   const system = await getSystem(projectPath);
-  return system.switches;
+  const switches = system.switches ?? [];
+  if (options.nonEmptyOnly) {
+    return switches.filter(name => typeof name === 'string' && name.trim() !== '');
+  }
+  return switches;
 }
 
 /**

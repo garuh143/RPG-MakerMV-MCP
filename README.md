@@ -284,7 +284,7 @@ npm run dev
 npm test
 ```
 
-The test suite builds the project and runs `node --test` against temporary MZ and MV project fixtures. It covers layout detection for both engines, tool-level read/write on an MV project, a stdio MCP handshake with a real `tools/call`, and startup failure on an invalid path.
+The test suite builds the project and runs `node --test` against temporary MZ and MV project fixtures. It covers layout detection for both engines, tool-level read/write on an MV project, a stdio MCP handshake with a real `tools/call`, startup failure on an invalid path, and the data-correctness fixes listed below (`test/optimizations.test.mjs`).
 
 ## Project Structure
 
@@ -300,9 +300,12 @@ RPG-MakerMV-MCP/
 │   │   └── systemTools.ts    # System settings management
 │   └── utils/
 │       ├── fileHandler.ts    # File I/O, project detection, path resolution
+│       ├── toolSchema.ts     # JSON Schema validation of tool arguments
+│       ├── validate.ts       # Runtime argument / updates validation helpers
 │       └── types.ts          # TypeScript type definitions
 ├── test/
-│   └── project-layout.test.mjs
+│   ├── project-layout.test.mjs
+│   └── optimizations.test.mjs
 ├── dist/                     # Compiled JavaScript (generated)
 ├── package.json
 ├── tsconfig.json
@@ -321,6 +324,22 @@ RPG-MakerMV-MCP/
 - **License file**: added the MIT `LICENSE` file that README/package.json already declared.
 - **Tests**: added `npm test` with fixtures for both MZ and MV layouts.
 
+### Second pass: data-correctness and usability fixes
+
+- **`create_state_skill` chance is now 0-100**: the schema said `0.0-1.0`, but RPG Maker's effect code 21 `value1` is a percentage. The description and code now agree on 0-100 (values are clamped and rounded), so `chance: 50` means a 50% chance.
+- **`encounterStep: 0` works**: `create_map` used `options.encounterStep || 30`, so `0` (documented as "disable random encounters") silently fell back to 30. Now uses `??`.
+- **`tilesetId` default documented correctly**: the schema claimed default 2 (Outside) while the code used 1 (Overworld); the description now says 1.
+- **Auto-generated IDs can no longer be overwritten**: `create_actor` / `create_item` spread the caller's object after `id`, so a caller-supplied `id` (e.g. from an LLM) could collide with existing records. IDs are now assigned last. `create_actor` and `create_item` also fill the editor's default field set so new records are valid in RPG Maker.
+- **Errors set `isError: true`**: failed tool calls (validation, missing map, unknown tool, ...) now return the MCP-standard `isError` flag instead of a plain text payload that clients treat as success.
+- **Runtime argument validation**: every `tools/call` is validated against the advertised `inputSchema` before any file is touched (`actorId: "1"` or a missing required field fails with a clear message instead of silently returning `null`). `update_*` tools reject empty `updates` and cannot change `id` (or `data`/`events` on maps).
+- **`create_map_event` works without `pages`**: `pages` is optional; when omitted a single default page with a properly terminated (`code: 0`) command list is generated. Partially supplied pages are completed with defaults too.
+- **Less context flooding**: `get_map` accepts `compact: true` to omit the large tile array and return `dataSummary` instead; `get_variables` / `get_switches` accept `nonEmptyOnly: true` to skip the thousands of blank names.
+- **Skill helpers no longer hard-code Japanese**: simplified skill creators leave `description` empty and use `%1 uses <name>!` style battle messages instead of Japanese defaults.
+- **Map IDs above 999**: `getNextMapId` now recognises `Map1000.json` and uses async `readdir`.
+- **De-duplication**: `itemTools` no longer re-implements `getSkills`/`updateSkill`; it re-exports the `skillTools` versions.
+- **Single source of version**: the MCP `serverInfo.version` is read from `package.json`.
+- **Tests**: `test/optimizations.test.mjs` covers all of the above through both direct module calls and the real stdio MCP server.
+
 ## Safety and Best Practices
 
 1. **Backup Your Project**: Always backup your RPG Maker project before making changes
@@ -333,7 +352,8 @@ RPG-MakerMV-MCP/
 - This server modifies JSON files directly. Make sure the RPG Maker editor is closed when using it
 - Some advanced features may require manual editing in the RPG Maker editor
 - Plugin-specific data structures may not be fully supported
-- `update_*` tools merge the given `updates` object into the record without a field whitelist — avoid passing `id` or structural fields unless you intend to change them
+- `update_*` tools only reject `id` (and map `data`/`events`) and empty updates; other unknown fields are still merged as-is so plugin-defined properties can be written, but a typo in a known field name is not caught
+- The schema validator covers the subset of JSON Schema used by this server's tool definitions (type, required, properties, items, enum); it is not a full JSON Schema implementation
 
 ## Troubleshooting
 
