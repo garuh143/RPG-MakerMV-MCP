@@ -3,11 +3,29 @@ import { validateUpdates } from '../utils/validate.js';
 import { SystemData } from '../utils/types.js';
 
 /**
- * Get system data
+ * Get system data.
+ *
+ * With `compact: true` the huge variables / switches / terms arrays are
+ * replaced by counts so the response does not flood the model context.
  */
-export async function getSystem(projectPath: string): Promise<SystemData> {
+async function loadSystem(projectPath: string): Promise<SystemData> {
   const systemPath = getDataPath(projectPath, 'System.json');
   return await readJsonFile<SystemData>(systemPath);
+}
+
+export async function getSystem(
+  projectPath: string,
+  options: { compact?: boolean } = {}
+): Promise<SystemData | Record<string, unknown>> {
+  const system = await loadSystem(projectPath);
+  if (!options.compact) return system;
+  const { variables, switches, terms, ...rest } = system as any;
+  return {
+    ...rest,
+    variablesCount: Array.isArray(variables) ? variables.length : 0,
+    switchesCount: Array.isArray(switches) ? switches.length : 0,
+    hasTerms: terms !== undefined,
+  };
 }
 
 /**
@@ -17,9 +35,11 @@ export async function updateSystem(
   projectPath: string,
   updates: Partial<SystemData>
 ): Promise<SystemData> {
-  const system = await getSystem(projectPath);
-  const safeUpdates = validateUpdates(updates, { allowUnknown: true });
-  const updatedSystem = { ...system, ...safeUpdates };
+  const system = await loadSystem(projectPath);
+  const safeUpdates = validateUpdates(updates, {
+    protectedKeys: ['startMapId', 'startX', 'startY', 'partyMembers', 'variables', 'switches', 'terms', 'gameTitle'],
+  });
+  const updatedSystem: SystemData = { ...system, ...safeUpdates };
 
   const systemPath = getDataPath(projectPath, 'System.json');
   await writeJsonFile(systemPath, updatedSystem);
@@ -28,16 +48,20 @@ export async function updateSystem(
 }
 
 /**
- * Get game variables
+ * Get game variables.
+ * With `nonEmptyOnly: true` returns `{ id, name }` entries so the variable ID
+ * is not lost (the index in System.json IS the variable ID).
  */
 export async function getVariables(
   projectPath: string,
   options: { nonEmptyOnly?: boolean } = {}
-): Promise<string[]> {
-  const system = await getSystem(projectPath);
+): Promise<string[] | Array<{ id: number; name: string }>> {
+  const system = await loadSystem(projectPath);
   const variables = system.variables ?? [];
   if (options.nonEmptyOnly) {
-    return variables.filter(name => typeof name === 'string' && name.trim() !== '');
+    return variables
+      .map((name, id) => ({ id, name }))
+      .filter(entry => typeof entry.name === 'string' && entry.name.trim() !== '');
   }
   return variables;
 }
@@ -50,7 +74,7 @@ export async function setVariableName(
   variableId: number,
   name: string
 ): Promise<void> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   if (!Array.isArray(system.variables)) {
     throw new Error('System.json has no variables array');
   }
@@ -64,16 +88,20 @@ export async function setVariableName(
 }
 
 /**
- * Get game switches
+ * Get game switches.
+ * With `nonEmptyOnly: true` returns `{ id, name }` entries so the switch ID is
+ * not lost (the index in System.json IS the switch ID).
  */
 export async function getSwitches(
   projectPath: string,
   options: { nonEmptyOnly?: boolean } = {}
-): Promise<string[]> {
-  const system = await getSystem(projectPath);
+): Promise<string[] | Array<{ id: number; name: string }>> {
+  const system = await loadSystem(projectPath);
   const switches = system.switches ?? [];
   if (options.nonEmptyOnly) {
-    return switches.filter(name => typeof name === 'string' && name.trim() !== '');
+    return switches
+      .map((name, id) => ({ id, name }))
+      .filter(entry => typeof entry.name === 'string' && entry.name.trim() !== '');
   }
   return switches;
 }
@@ -86,7 +114,7 @@ export async function setSwitchName(
   switchId: number,
   name: string
 ): Promise<void> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   if (!Array.isArray(system.switches)) {
     throw new Error('System.json has no switches array');
   }
@@ -103,7 +131,7 @@ export async function setSwitchName(
  * Get party members
  */
 export async function getPartyMembers(projectPath: string): Promise<number[]> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   return system.partyMembers;
 }
 
@@ -114,7 +142,18 @@ export async function updatePartyMembers(
   projectPath: string,
   partyMembers: number[]
 ): Promise<void> {
-  const system = await getSystem(projectPath);
+  if (!Array.isArray(partyMembers) || partyMembers.length === 0) {
+    throw new Error('partyMembers must be a non-empty array of actor IDs');
+  }
+  if (!partyMembers.every(id => Number.isInteger(id) && id >= 1)) {
+    throw new Error('partyMembers must contain positive integer actor IDs');
+  }
+  const actors = await readJsonFile<any[]>(getDataPath(projectPath, 'Actors.json'));
+  const missing = partyMembers.filter(id => !actors.some(actor => actor && actor.id === id));
+  if (missing.length > 0) {
+    throw new Error(`Actor ID(s) not found in Actors.json: ${missing.join(', ')}`);
+  }
+  const system = await loadSystem(projectPath);
   system.partyMembers = partyMembers;
 
   const systemPath = getDataPath(projectPath, 'System.json');
@@ -127,7 +166,7 @@ export async function updatePartyMembers(
 export async function getStartingPosition(
   projectPath: string
 ): Promise<{ mapId: number; x: number; y: number }> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   return {
     mapId: system.startMapId,
     x: system.startX,
@@ -151,13 +190,22 @@ export async function updateStartingPosition(
     throw new Error(`Start position must be non-negative integers, got (${x}, ${y})`);
   }
   // Make sure the target map actually exists and the position is inside it
-  const map = await readJsonFile<{ width?: number; height?: number }>(getMapPath(projectPath, mapId));
+  const mapPath = getMapPath(projectPath, mapId);
+  let map: { width?: number; height?: number };
+  try {
+    map = await readJsonFile<{ width?: number; height?: number }>(mapPath);
+  } catch (error) {
+    if (error instanceof Error && /ENOENT/.test(error.message)) {
+      throw new Error(`Map ${mapId} not found (expected ${mapPath})`);
+    }
+    throw error;
+  }
   if (typeof map.width === 'number' && typeof map.height === 'number' &&
       (x >= map.width || y >= map.height)) {
     throw new Error(`Start position (${x}, ${y}) is outside map ${mapId} (${map.width}x${map.height}, 0-based)`);
   }
 
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   system.startMapId = mapId;
   system.startX = x;
   system.startY = y;
@@ -170,7 +218,7 @@ export async function updateStartingPosition(
  * Get game title
  */
 export async function getGameTitle(projectPath: string): Promise<string> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   return system.gameTitle;
 }
 
@@ -178,7 +226,7 @@ export async function getGameTitle(projectPath: string): Promise<string> {
  * Update game title
  */
 export async function updateGameTitle(projectPath: string, title: string): Promise<void> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   system.gameTitle = title;
 
   const systemPath = getDataPath(projectPath, 'System.json');
@@ -189,7 +237,7 @@ export async function updateGameTitle(projectPath: string, title: string): Promi
  * Get all terms (vocabulary)
  */
 export async function getTerms(projectPath: string): Promise<any> {
-  const system = await getSystem(projectPath);
+  const system = await loadSystem(projectPath);
   return system.terms;
 }
 
@@ -201,8 +249,18 @@ export async function updateBasicTerm(
   index: number,
   value: string
 ): Promise<void> {
-  const system = await getSystem(projectPath);
-  system.terms.basic[index] = value;
+  const system = await loadSystem(projectPath);
+  const terms = system.terms?.basic;
+  if (!Array.isArray(terms)) {
+    throw new Error('System.json has no terms.basic array');
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= terms.length) {
+    throw new Error(`terms.basic index ${index} is out of range (0-${terms.length - 1})`);
+  }
+  if (typeof value !== 'string') {
+    throw new Error('Term value must be a string');
+  }
+  terms[index] = value;
 
   const systemPath = getDataPath(projectPath, 'System.json');
   await writeJsonFile(systemPath, system);
@@ -216,8 +274,18 @@ export async function updateCommandTerm(
   index: number,
   value: string
 ): Promise<void> {
-  const system = await getSystem(projectPath);
-  system.terms.commands[index] = value;
+  const system = await loadSystem(projectPath);
+  const terms = system.terms?.commands;
+  if (!Array.isArray(terms)) {
+    throw new Error('System.json has no terms.commands array');
+  }
+  if (!Number.isInteger(index) || index < 0 || index >= terms.length) {
+    throw new Error(`terms.commands index ${index} is out of range (0-${terms.length - 1})`);
+  }
+  if (typeof value !== 'string') {
+    throw new Error('Term value must be a string');
+  }
+  terms[index] = value;
 
   const systemPath = getDataPath(projectPath, 'System.json');
   await writeJsonFile(systemPath, system);

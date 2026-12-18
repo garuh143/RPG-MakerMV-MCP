@@ -244,10 +244,10 @@ test('get_variables / get_switches nonEmptyOnly filters unnamed entries', async 
   t.after(() => rm(root, { recursive: true, force: true }));
 
   assert.equal((await systemTools.getVariables(root)).length, 5);
-  assert.deepEqual(await systemTools.getVariables(root, { nonEmptyOnly: true }), ['Gold']);
+  assert.deepEqual(await systemTools.getVariables(root, { nonEmptyOnly: true }), [{ id: 1, name: 'Gold' }]);
 
   assert.equal((await systemTools.getSwitches(root)).length, 3);
-  assert.deepEqual(await systemTools.getSwitches(root, { nonEmptyOnly: true }), ['Door Opened']);
+  assert.deepEqual(await systemTools.getSwitches(root, { nonEmptyOnly: true }), [{ id: 1, name: 'Door Opened' }]);
 });
 
 // ---------------------------------------------------------------------------
@@ -393,7 +393,7 @@ test('MCP: end-to-end fix behaviors via stdio (encounterStep 0, compact map, def
   assert.equal(compact.dataSummary.length, 24);
 
   const varsResult = await server.callTool('get_variables', { nonEmptyOnly: true });
-  assert.deepEqual(JSON.parse(varsResult.content[0].text), ['Gold']);
+  assert.deepEqual(JSON.parse(varsResult.content[0].text), [{ id: 1, name: 'Gold' }]);
 
   // quick sanity: the event survived on disk
   assert.equal(existsSync(join(root, 'data', 'Map001.json')), true);

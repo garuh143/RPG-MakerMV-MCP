@@ -69,10 +69,50 @@ export function validateUpdates(
     const allowed = new Set(options.allowedKeys);
     const unknown = keys.filter(k => !allowed.has(k));
     if (unknown.length > 0) {
-      throw new ToolArgumentError(`${name} contains unknown field(s): ${unknown.join(', ')}`);
+      const details = unknown.map(k => {
+        const hint = closestKey(k, options.allowedKeys as Iterable<string>);
+        return hint ? `${k} (did you mean "${hint}"?)` : k;
+      });
+      throw new ToolArgumentError(
+        `${name} contains unknown field(s): ${details.join(', ')}. Allowed: ${[...allowed].join(', ')}`
+      );
     }
   }
   return updates;
+}
+
+/** Levenshtein distance, used for "did you mean" suggestions on field typos. */
+function editDistance(a: string, b: string): number {
+  const prev = Array.from({ length: b.length + 1 }, (_, i) => i);
+  for (let i = 1; i <= a.length; i++) {
+    let diagonal = prev[0];
+    prev[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const temp = prev[j];
+      prev[j] = Math.min(
+        prev[j] + 1,
+        prev[j - 1] + 1,
+        diagonal + (a[i - 1] === b[j - 1] ? 0 : 1)
+      );
+      diagonal = temp;
+    }
+  }
+  return prev[b.length];
+}
+
+function closestKey(key: string, allowed: Iterable<string>): string | undefined {
+  let best: string | undefined;
+  let bestDistance = Infinity;
+  const lower = key.toLowerCase();
+  for (const candidate of allowed) {
+    const distance = editDistance(lower, candidate.toLowerCase());
+    if (distance < bestDistance) {
+      bestDistance = distance;
+      best = candidate;
+    }
+  }
+  // Only suggest when reasonably close (e.g. nmae -> name, initial_level -> initialLevel)
+  return best && bestDistance <= Math.max(2, Math.floor(best.length / 3)) ? best : undefined;
 }
 
 function describe(value: unknown): string {

@@ -25,10 +25,12 @@ This is an MCP (Model Context Protocol) server that lets AI clients read/write R
 **Utilities** (`src/utils/`):
 - `fileHandler.ts` — JSON read/write helpers, path builders, project validation
 - `toolSchema.ts` — validates tool `arguments` against the advertised `inputSchema` on every `tools/call`
-- `validate.ts` — runtime argument/`updates` validation helpers (integer/string checks, protected keys, non-empty updates)
+- `validate.ts` — runtime argument/`updates` validation helpers (integer/string checks, protected keys, non-empty updates, rejected unknown fields with "did you mean" suggestions)
 - `types.ts` — TypeScript interfaces for all RPG Maker data structures
 
-**Transport**: StdioServerTransport (stdin/stdout). Connects via `@modelcontextprotocol/sdk`.
+**Transport**: StdioServerTransport (stdin/stdout). Connects via `@modelcontextprotocol/sdk`. Tool calls are serialized through a queue so concurrent read-modify-write calls cannot lose updates.
+
+**Health check** (`src/tools/projectTools.ts`): `validate_project` reads every core data file and map, checking id/index consistency, `data.length === w*h*6`, event command terminators and command shape, event bounds, `MapInfos` ↔ map-file consistency, dangling references (classId, stateId, tilesetId, partyMembers) and the starting position.
 
 ## Key Patterns
 
@@ -39,8 +41,8 @@ This is an MCP (Model Context Protocol) server that lets AI clients read/write R
 - **MV support**: `detectProject` accepts both `game.rmmzproject` (MZ) and `Game.rpgproject` (MV). Data lives in `<root>/data` for MZ and `<root>/www/data` for MV; `getDataPath`/`getMapPath` auto-detect via `resolveDataDirSync` (checks `data/System.json`, then `www/data/System.json`). Core data JSON format is shared between both engines.
 - **Startup validation**: `run()` calls `describeProjectProblem` and exits with code 1 on an invalid `RPGMAKER_PROJECT_PATH`; the same helper produces per-call error messages.
 - **Error results**: every failed `tools/call` returns `isError: true` with `Error: ...` text; argument schema mismatches return `isError: true` with `Invalid arguments for <tool>: ...`.
-- **`updates` safety**: all `update_*` handlers run `validateUpdates` — empty objects and `id` (plus map `data`/`events`) changes are rejected; other fields are merged as-is.
-- **Context-saving flags**: `get_map` accepts `compact` (omits tile array, returns `dataSummary`); `get_variables`/`get_switches` accept `nonEmptyOnly`.
+- **`updates` safety**: all `update_*` handlers run `validateUpdates` — empty objects, `id` changes and unknown field names are rejected (with a "did you mean" hint). Map updates also protect `data`, `events`, `width` and `height` because changing dimensions without resizing the tile array corrupts the map.
+- **Context-saving flags**: `get_map` accepts `compact` (omits tile array, returns `dataSummary` and one-line `eventsSummary`; `includeEvents: true` keeps full events); `get_map_events` accepts `compact`; `get_system` accepts `compact` (counts instead of the huge arrays); `get_variables`/`get_switches` accept `nonEmptyOnly` and then return `{ id, name }` entries so IDs are not lost.
 - **Skill defaults**: simplified skill creators leave `description` empty and use English `%1 uses <name>!` messages.
 
 ## Configuration
@@ -49,20 +51,21 @@ Required env var: `RPGMAKER_PROJECT_PATH` — absolute path to an RPG Maker proj
 
 The `.mcp.json` in the project root registers this server for Claude Code. The `claude_desktop_config.json` (at `%APPDATA%\Claude\`) registers it for Claude Desktop — these are separate environments with separate configs.
 
-## Tool Inventory (48 exposed via MCP)
+## Tool Inventory (65 exposed via MCP)
 
 | Category | Count | Examples |
 |----------|-------|---------|
 | Actor | 6 | `get_actors`, `create_actor`, `delete_actor`, `search_actors` |
-| Item/Weapon/Armor | 11 | `get_items`, `create_item`, `create_weapon`, `create_armor`, `update_item`, `update_weapon`, `update_armor`, `search_items` |
-| Skill | 10 | `create_damage_skill`, `create_healing_skill`, `create_buff_skill`, `create_debuff_skill`, `create_state_skill`, `delete_skill` |
-| Map/Event | 13 | `get_map`, `create_map`, `update_map`, `paint_map`, `set_map_tile`, `create_map_event`, `delete_map_event`, `add_event_command` |
-| System | 8 | `get_game_title`, `set_variable_name`, `update_starting_position` |
+| Item/Weapon/Armor | 16 | `get_items`, `get_item`, `create_item`, `delete_item`, `get_weapon`, `create_weapon`, `delete_weapon`, `get_armor`, `create_armor`, `delete_armor`, `search_items` |
+| Skill | 11 | `create_damage_skill`, `create_healing_skill`, `create_buff_skill`, `create_debuff_skill`, `create_state_skill`, `delete_skill` |
+| Map/Event | 17 | `get_map`, `create_map`, `update_map`, `update_map_info`, `delete_map`, `paint_map`, `set_map_tile`, `create_map_event`, `delete_map_event`, `add_event_command`, `update_event_command`, `remove_event_command` |
+| System | 14 | `get_game_title`, `set_variable_name`, `update_starting_position`, `get_party_members`, `update_party_members`, `get_terms`, `update_basic_term`, `update_command_term` |
+| Diagnostics | 1 | `validate_project` |
 
-Note: A few exported helper functions in tool modules are still **not wired** as MCP tools (`getItem`, `getMapDimensions`, `updateSystem`, `getPartyMembers`, `updatePartyMembers`, `getStartingPosition`, `getTerms`, `updateBasicTerm`, `updateCommandTerm`). They exist in source but have no tool definitions or dispatch cases.
+Note: exported helpers still **not wired** as MCP tools: `getMapDimensions` and `updateSystem` (both exist in source but have no tool definition or dispatch case).
 
 ## Caveats
 
 - The server modifies RPG Maker JSON files directly; the RPG Maker editor must be closed to avoid file conflicts.
-- Some tool modules export helper functions not yet exposed as MCP tools (see Tool Inventory note).
+- `delete_map` physically removes `MapXXX.json`; back up the project first. It refuses to delete the starting map or a map with child maps.
 - `get_map` includes the full tile array by default — use `compact: true` for large maps.

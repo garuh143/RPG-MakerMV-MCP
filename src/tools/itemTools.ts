@@ -46,6 +46,18 @@ export async function getItem(projectPath: string, itemId: number): Promise<Item
   return items.find(item => item && item.id === itemId) || null;
 }
 
+/** Get a single weapon by ID (null when not found). */
+export async function getWeapon(projectPath: string, weaponId: number): Promise<Weapon | null> {
+  const weapons = await getWeapons(projectPath);
+  return weapons.find(weapon => weapon && weapon.id === weaponId) || null;
+}
+
+/** Get a single armor by ID (null when not found). */
+export async function getArmor(projectPath: string, armorId: number): Promise<Armor | null> {
+  const armors = await getArmors(projectPath);
+  return armors.find(armor => armor && armor.id === armorId) || null;
+}
+
 /**
  * Update an item's data
  */
@@ -57,7 +69,6 @@ export async function updateItem(
   const safeUpdates = validateUpdates(updates, {
     protectedKeys: ['id'],
     allowedKeys: ITEM_UPDATE_KEYS,
-    allowUnknown: true,
   });
 
   const items = await getItems(projectPath);
@@ -219,7 +230,7 @@ export async function updateWeapon(
   weaponId: number,
   updates: Partial<Weapon>
 ): Promise<Weapon> {
-  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: WEAPON_UPDATE_KEYS, allowUnknown: true });
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: WEAPON_UPDATE_KEYS });
 
   const weapons = await getWeapons(projectPath);
   const weaponIndex = weapons.findIndex(weapon => weapon && weapon.id === weaponId);
@@ -244,7 +255,7 @@ export async function updateArmor(
   armorId: number,
   updates: Partial<Armor>
 ): Promise<Armor> {
-  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: ARMOR_UPDATE_KEYS, allowUnknown: true });
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: ARMOR_UPDATE_KEYS });
 
   const armors = await getArmors(projectPath);
   const armorIndex = armors.findIndex(armor => armor && armor.id === armorId);
@@ -281,4 +292,34 @@ export async function searchItems(projectPath: string, searchTerm: string): Prom
       (item.description ?? '').toLowerCase().includes(lowerSearchTerm)
     )
   );
+}
+
+/** Delete an item by ID (slot set to null; ID is not reused). */
+export async function deleteItem(projectPath: string, itemId: number): Promise<boolean> {
+  const items = await getItems(projectPath);
+  const index = items.findIndex(item => item && item.id === itemId);
+  if (index === -1) return false;
+  items[index] = null as any;
+  await writeJsonFile(getDataPath(projectPath, 'Items.json'), items);
+  return true;
+}
+
+/** Delete a weapon by ID (slot set to null; ID is not reused). */
+export async function deleteWeapon(projectPath: string, weaponId: number): Promise<boolean> {
+  const weapons = await getWeapons(projectPath);
+  const index = weapons.findIndex(weapon => weapon && weapon.id === weaponId);
+  if (index === -1) return false;
+  weapons[index] = null as any;
+  await writeJsonFile(getDataPath(projectPath, 'Weapons.json'), weapons);
+  return true;
+}
+
+/** Delete an armor by ID (slot set to null; ID is not reused). */
+export async function deleteArmor(projectPath: string, armorId: number): Promise<boolean> {
+  const armors = await getArmors(projectPath);
+  const index = armors.findIndex(armor => armor && armor.id === armorId);
+  if (index === -1) return false;
+  armors[index] = null as any;
+  await writeJsonFile(getDataPath(projectPath, 'Armors.json'), armors);
+  return true;
 }

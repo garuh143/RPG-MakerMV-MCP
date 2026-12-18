@@ -1,4 +1,4 @@
-import { readFile, writeFile, readdir, access } from 'fs/promises';
+import { readFile, writeFile, rename, unlink, readdir, access } from 'fs/promises';
 import { existsSync } from 'fs';
 import { join, extname } from 'path';
 
@@ -40,14 +40,23 @@ export async function readJsonFile<T>(filePath: string): Promise<T> {
   }
 }
 
+let tempFileCounter = 0;
+
 /**
- * Write JSON data to a file with proper formatting
+ * Write JSON data to a file with proper formatting.
+ *
+ * The write is atomic: data goes to a temp file in the same directory and is
+ * then renamed over the target, so a crash or full disk can never leave a
+ * half-written (unparseable) project JSON behind.
  */
 export async function writeJsonFile(filePath: string, data: any): Promise<void> {
+  const jsonString = JSON.stringify(data, null, 2);
+  const tempPath = `${filePath}.${process.pid}.${++tempFileCounter}.tmp`;
   try {
-    const jsonString = JSON.stringify(data, null, 2);
-    await writeFile(filePath, jsonString, 'utf-8');
+    await writeFile(tempPath, jsonString, 'utf-8');
+    await rename(tempPath, filePath);
   } catch (error) {
+    await unlink(tempPath).catch(() => {});
     throw new Error(`Failed to write JSON file ${filePath}: ${error}`);
   }
 }

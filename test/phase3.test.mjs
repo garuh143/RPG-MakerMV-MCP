@@ -184,7 +184,7 @@ test('update_starting_position validates map existence, bounds and coordinates',
   const root = await makeProject();
   t.after(() => rm(root, { recursive: true, force: true }));
 
-  await assert.rejects(() => systemTools.updateStartingPosition(root, 99, 0, 0), /Failed to read JSON file/);
+  await assert.rejects(() => systemTools.updateStartingPosition(root, 99, 0, 0), /Map 99 not found/);
   await assert.rejects(() => systemTools.updateStartingPosition(root, 1, 2, 0), /outside map 1/);
   await assert.rejects(() => systemTools.updateStartingPosition(root, 0, 0, 0), /positive integer/);
   await assert.rejects(() => systemTools.updateStartingPosition(root, 1, -1, 0), /non-negative integers/);

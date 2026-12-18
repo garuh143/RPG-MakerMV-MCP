@@ -16,6 +16,7 @@ import * as itemTools from './tools/itemTools.js';
 import * as mapTools from './tools/mapTools.js';
 import * as systemTools from './tools/systemTools.js';
 import * as skillTools from './tools/skillTools.js';
+import * as projectTools from './tools/projectTools.js';
 
 /**
  * RPG Maker MZ/MV MCP Server
@@ -39,6 +40,8 @@ try {
 class RPGMakerServer {
   private server: Server;
   private projectPath: string;
+  /** Serialize tool calls so concurrent read-modify-write calls cannot race. */
+  private callQueue: Promise<unknown> = Promise.resolve();
 
   constructor() {
     this.server = new Server(
@@ -127,7 +130,7 @@ class RPGMakerServer {
   }
 
   private getToolDefinitions(): Tool[] {
-    return [
+    const tools: Tool[] = [
       // Actor Tools
       {
         name: 'get_actors',
@@ -527,7 +530,11 @@ class RPGMakerServer {
             },
             compact: {
               type: 'boolean',
-              description: 'When true, omit the tiles data array and return dataSummary instead (default: false)',
+              description: 'When true, omit the tiles data array and return dataSummary/eventsSummary instead (default: false)',
+            },
+            includeEvents: {
+              type: 'boolean',
+              description: 'With compact=true, keep full events instead of the one-line eventsSummary',
             },
           },
           required: ['mapId'],
@@ -548,6 +555,7 @@ class RPGMakerServer {
           type: 'object',
           properties: {
             mapId: { type: 'number' },
+            compact: { type: 'boolean', description: 'Return one-line event summaries instead of full event pages' },
           },
           required: ['mapId'],
         },
@@ -617,10 +625,12 @@ class RPGMakerServer {
             command: {
               type: 'object',
               properties: {
-                code: { type: 'number' },
-                indent: { type: 'number' },
-                parameters: { type: 'array' },
+                code: { type: 'number', description: 'Event command code (e.g. 101=Show Text). code 0 is reserved for the end marker.' },
+                indent: { type: 'number', description: 'Indentation level (0-based)' },
+                parameters: { type: 'array', description: 'Command parameters array' },
               },
+              required: ['code', 'indent', 'parameters'],
+              additionalProperties: false,
             },
             position: { type: 'number' },
           },
@@ -757,12 +767,14 @@ class RPGMakerServer {
         description: 'Get system data',
         inputSchema: {
           type: 'object',
-          properties: {},
+          properties: {
+            compact: { type: 'boolean', description: 'Omit the large variables/switches/terms arrays and return counts instead' },
+          },
         },
       },
       {
         name: 'get_variables',
-        description: 'Get all game variable names',
+        description: 'Get all game variable names. With nonEmptyOnly=true returns [{ id, name }] so variable IDs are preserved.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -787,7 +799,7 @@ class RPGMakerServer {
       },
       {
         name: 'get_switches',
-        description: 'Get all game switch names',
+        description: 'Get all game switch names. With nonEmptyOnly=true returns [{ id, name }] so switch IDs are preserved.',
         inputSchema: {
           type: 'object',
           properties: {
@@ -842,11 +854,174 @@ class RPGMakerServer {
           required: ['mapId', 'x', 'y'],
         },
       },
+      // Fourth pass: missing read/delete tools, map metadata, event editing, health check
+      {
+        name: 'get_item',
+        description: 'Get a single item by ID',
+        inputSchema: { type: 'object', properties: { itemId: { type: 'number' } }, required: ['itemId'] },
+      },
+      {
+        name: 'get_weapon',
+        description: 'Get a single weapon by ID',
+        inputSchema: { type: 'object', properties: { weaponId: { type: 'number' } }, required: ['weaponId'] },
+      },
+      {
+        name: 'get_armor',
+        description: 'Get a single armor by ID',
+        inputSchema: { type: 'object', properties: { armorId: { type: 'number' } }, required: ['armorId'] },
+      },
+      {
+        name: 'delete_item',
+        description: 'Delete an item by ID (slot set to null; ID is not reused)',
+        inputSchema: { type: 'object', properties: { itemId: { type: 'number' } }, required: ['itemId'] },
+      },
+      {
+        name: 'delete_weapon',
+        description: 'Delete a weapon by ID (slot set to null; ID is not reused)',
+        inputSchema: { type: 'object', properties: { weaponId: { type: 'number' } }, required: ['weaponId'] },
+      },
+      {
+        name: 'delete_armor',
+        description: 'Delete an armor by ID (slot set to null; ID is not reused)',
+        inputSchema: { type: 'object', properties: { armorId: { type: 'number' } }, required: ['armorId'] },
+      },
+      {
+        name: 'delete_map',
+        description: 'Delete a map: removes MapXXX.json and clears its MapInfos.json slot. Refuses to delete the starting map or a map with child maps.',
+        inputSchema: { type: 'object', properties: { mapId: { type: 'number' } }, required: ['mapId'] },
+      },
+      {
+        name: 'update_map_info',
+        description: 'Rename a map in the editor tree or change its parent/order/expanded flag in MapInfos.json',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mapId: { type: 'number' },
+            updates: {
+              type: 'object',
+              description: 'Allowed: name, parentId, order, expanded (id cannot change)',
+              properties: {
+                name: { type: 'string' },
+                parentId: { type: 'number' },
+                order: { type: 'number' },
+                expanded: { type: 'boolean' },
+              },
+            },
+          },
+          required: ['mapId', 'updates'],
+        },
+      },
+      {
+        name: 'update_event_command',
+        description: 'Replace a command on an event page. The end-of-list marker (code 0) cannot be modified.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mapId: { type: 'number' },
+            eventId: { type: 'number' },
+            pageIndex: { type: 'number' },
+            commandIndex: { type: 'number' },
+            command: {
+              type: 'object',
+              properties: {
+                code: { type: 'number' },
+                indent: { type: 'number' },
+                parameters: { type: 'array' },
+              },
+              required: ['code', 'indent', 'parameters'],
+              additionalProperties: false,
+            },
+          },
+          required: ['mapId', 'eventId', 'pageIndex', 'commandIndex', 'command'],
+        },
+      },
+      {
+        name: 'remove_event_command',
+        description: 'Remove a command from an event page. The end-of-list marker (code 0) cannot be removed.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mapId: { type: 'number' },
+            eventId: { type: 'number' },
+            pageIndex: { type: 'number' },
+            commandIndex: { type: 'number' },
+          },
+          required: ['mapId', 'eventId', 'pageIndex', 'commandIndex'],
+        },
+      },
+      {
+        name: 'get_party_members',
+        description: 'Get the IDs of the actors in the starting party',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'update_party_members',
+        description: 'Set the starting party members (array of existing actor IDs)',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            partyMembers: { type: 'array', items: { type: 'number' }, description: 'Actor IDs in party order, e.g. [1, 2]' },
+          },
+          required: ['partyMembers'],
+        },
+      },
+      {
+        name: 'get_starting_position',
+        description: 'Get the game starting position (mapId, x, y)',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'get_terms',
+        description: 'Get the game vocabulary terms (basic, commands, params, messages)',
+        inputSchema: { type: 'object', properties: {} },
+      },
+      {
+        name: 'update_basic_term',
+        description: 'Update one entry of System.json terms.basic (0=Level, 1=Lv, 2=HP, 3=HP, ...)',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            index: { type: 'number', description: 'Index in terms.basic' },
+            value: { type: 'string', description: 'New term text' },
+          },
+          required: ['index', 'value'],
+        },
+      },
+      {
+        name: 'update_command_term',
+        description: 'Update one entry of System.json terms.commands (0=Fight, 1=Escape, 2=Attack, ...)',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            index: { type: 'number', description: 'Index in terms.commands' },
+            value: { type: 'string', description: 'New term text' },
+          },
+          required: ['index', 'value'],
+        },
+      },
+      {
+        name: 'validate_project',
+        description: 'Read-only health check: verifies data[i].id === i, map tile array lengths, event command lists ending with code 0, event bounds, dangling references (classId, stateId, tilesetId, partyMembers) and the starting position. Returns { ok, summary, issues }.',
+        inputSchema: { type: 'object', properties: {} },
+      },
     ];
+    // Reject unknown top-level arguments so typos like `actorID` or stray
+    // fields fail loudly instead of being silently ignored.
+    return tools.map(tool => ({
+      ...tool,
+      inputSchema: {
+        ...(tool.inputSchema as any),
+        additionalProperties: false,
+      },
+    })) as Tool[];
   }
 
   private async handleToolCall(name: string, args: any): Promise<any> {
-    const result = await this.executeToolFunction(name, args);
+    // Tool calls share project files. Run them one at a time so two concurrent
+    // read-modify-write calls cannot overwrite each other's changes.
+    const run = this.callQueue.then(() => this.executeToolFunction(name, args));
+    this.callQueue = run.catch(() => {});
+    const result = await run;
 
     return {
       content: [
@@ -967,11 +1142,11 @@ class RPGMakerServer {
 
       // Map Tools
       case 'get_map':
-        return await mapTools.getMap(this.projectPath, args.mapId, { compact: args.compact === true });
+        return await mapTools.getMap(this.projectPath, args.mapId, { compact: args.compact === true, includeEvents: args.includeEvents === true });
       case 'get_map_infos':
         return await mapTools.getMapInfos(this.projectPath);
       case 'get_map_events':
-        return await mapTools.getMapEvents(this.projectPath, args.mapId);
+        return await mapTools.getMapEvents(this.projectPath, args.mapId, { compact: args.compact === true });
       case 'get_map_event':
         return await mapTools.getMapEvent(this.projectPath, args.mapId, args.eventId);
       case 'update_map_event':
@@ -1006,7 +1181,7 @@ class RPGMakerServer {
 
       // System Tools
       case 'get_system':
-        return await systemTools.getSystem(this.projectPath);
+        return await systemTools.getSystem(this.projectPath, { compact: args.compact === true });
       case 'get_variables':
         return await systemTools.getVariables(this.projectPath, { nonEmptyOnly: args.nonEmptyOnly === true });
       case 'set_variable_name':
@@ -1025,6 +1200,70 @@ class RPGMakerServer {
       case 'update_starting_position':
         await systemTools.updateStartingPosition(this.projectPath, args.mapId, args.x, args.y);
         return { success: true };
+
+      // Fourth pass: additional tools
+      case 'get_item':
+        return await itemTools.getItem(this.projectPath, args.itemId);
+      case 'get_weapon':
+        return await itemTools.getWeapon(this.projectPath, args.weaponId);
+      case 'get_armor':
+        return await itemTools.getArmor(this.projectPath, args.armorId);
+      case 'delete_item': {
+        const deleted = await itemTools.deleteItem(this.projectPath, args.itemId);
+        if (!deleted) throw new Error(`Item with ID ${args.itemId} not found`);
+        return { success: true };
+      }
+      case 'delete_weapon': {
+        const deleted = await itemTools.deleteWeapon(this.projectPath, args.weaponId);
+        if (!deleted) throw new Error(`Weapon with ID ${args.weaponId} not found`);
+        return { success: true };
+      }
+      case 'delete_armor': {
+        const deleted = await itemTools.deleteArmor(this.projectPath, args.armorId);
+        if (!deleted) throw new Error(`Armor with ID ${args.armorId} not found`);
+        return { success: true };
+      }
+      case 'delete_map': {
+        const deleted = await mapTools.deleteMap(this.projectPath, args.mapId);
+        if (!deleted) throw new Error(`Map ${args.mapId} not found`);
+        return { success: true };
+      }
+      case 'update_map_info':
+        return await mapTools.updateMapInfo(this.projectPath, args.mapId, args.updates);
+      case 'update_event_command':
+        return await mapTools.updateEventCommand(
+          this.projectPath,
+          args.mapId,
+          args.eventId,
+          args.pageIndex,
+          args.commandIndex,
+          args.command
+        );
+      case 'remove_event_command':
+        return await mapTools.removeEventCommand(
+          this.projectPath,
+          args.mapId,
+          args.eventId,
+          args.pageIndex,
+          args.commandIndex
+        );
+      case 'get_party_members':
+        return await systemTools.getPartyMembers(this.projectPath);
+      case 'update_party_members':
+        await systemTools.updatePartyMembers(this.projectPath, args.partyMembers);
+        return { success: true };
+      case 'get_starting_position':
+        return await systemTools.getStartingPosition(this.projectPath);
+      case 'get_terms':
+        return await systemTools.getTerms(this.projectPath);
+      case 'update_basic_term':
+        await systemTools.updateBasicTerm(this.projectPath, args.index, args.value);
+        return { success: true };
+      case 'update_command_term':
+        await systemTools.updateCommandTerm(this.projectPath, args.index, args.value);
+        return { success: true };
+      case 'validate_project':
+        return await projectTools.validateProject(this.projectPath);
 
       default:
         throw new Error(`Unknown tool: ${name}`);

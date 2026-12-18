@@ -110,7 +110,7 @@ export async function updateSkill(
   skillId: number,
   updates: Partial<Skill>
 ): Promise<Skill> {
-  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: SKILL_UPDATE_KEYS, allowUnknown: true });
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: SKILL_UPDATE_KEYS });
 
   const skills = await getSkills(projectPath);
   const skillIndex = skills.findIndex(skill => skill && skill.id === skillId);
@@ -191,7 +191,7 @@ export async function createDamageSkill(
       critical: true
     },
     animationId: 1,
-    message1: `%1 uses ${name}!`,
+    message1: '%1 uses %2!',
     stypeId: 1 // Magic
   });
 }
@@ -220,7 +220,7 @@ export async function createHealingSkill(
       critical: false
     },
     animationId: 47,
-    message1: `%1 casts ${name}!`,
+    message1: '%1 uses %2!',
     stypeId: 1,
     iconIndex: 72
   });
@@ -252,7 +252,7 @@ export async function createBuffSkill(
       }
     ],
     animationId: 52,
-    message1: `%1 uses ${name}!`,
+    message1: '%1 uses %2!',
     stypeId: 1,
     iconIndex: 73
   });
@@ -284,7 +284,7 @@ export async function createDebuffSkill(
       }
     ],
     animationId: 40,
-    message1: `%1 uses ${name}!`,
+    message1: '%1 uses %2!',
     stypeId: 1,
     iconIndex: 74
   });
@@ -324,7 +324,7 @@ export async function createStateSkill(
       critical: false
     },
     animationId: 1,
-    message1: `%1 uses ${name}!`,
+    message1: '%1 uses %2!',
     stypeId: 1
   });
 }

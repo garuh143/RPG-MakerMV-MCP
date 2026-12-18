@@ -113,6 +113,8 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `get_items` - Get all items from the project
 - `get_weapons` - Get all weapons from the project
 - `get_armors` - Get all armors from the project
+- `get_item` / `get_weapon` / `get_armor` - Get a single record by ID
+- `delete_item` / `delete_weapon` / `delete_armor` - Delete a record (slot set to `null`)
 - `get_skills` - Get all skills from the project
 - `create_item` - Create a new item (auto ID, editor defaults)
 - `update_item` - Update an item's properties
@@ -150,6 +152,9 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `delete_map_event` - Delete an event from a map
 - `search_map_events` - Search events on a map by name
 - `add_event_command` - Add a command to an event page
+- `update_event_command` / `remove_event_command` - Edit or remove a command (the `code: 0` end marker is protected)
+- `update_map_info` - Rename a map in the editor tree or change its parent/order
+- `delete_map` - Delete a map (refuses the starting map or a map with children)
 
 ### System Tools
 
@@ -161,6 +166,10 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `get_game_title` - Get the game title
 - `update_game_title` - Update the game title
 - `update_starting_position` - Update the game starting position
+- `get_party_members` / `update_party_members` - Read or set the starting party
+- `get_starting_position` - Read the current starting position
+- `get_terms` / `update_basic_term` / `update_command_term` - Read or update game vocabulary
+- `validate_project` - Read-only health check: id/index mismatches, truncated map data, unterminated event lists, dangling references, start position
 
 ## Example Usage
 
@@ -362,6 +371,19 @@ RPG-MakerMV-MCP/
 - **Null-safe search**: `search_actors`, `search_items`, `search_skills` no longer crash when `nickname` / `description` is missing from a record.
 - **Tests**: `test/cn-item-skill.test.mjs` (item/weapon/armor/skill creation) and `test/phase3.test.mjs` (new MCP tools, validation, index placement) — 38 tests total.
 
+### Fourth pass: safer writes, complete CRUD and project health check
+
+- **`update_map` hardened**: `id`, `data`, `events`, `width` and `height` are now protected (changing width/height without resizing the tile array corrupted maps); unknown fields such as `dispalyName` are rejected with a suggestion.
+- **`create_map` validation**: width/height must be integers 1-256, `tilesetId` positive, `scrollType` 0-3, non-negative `encounterStep`/`parentId`, and the parent map must exist.
+- **Event editing**: `add_event_command` validates `command.code/indent/parameters` and refuses to insert the `code: 0` end marker; custom event pages get an end marker appended automatically; `update_event_command` and `remove_event_command` round out command editing.
+- **Unknown `update_*` fields rejected** with "did you mean ...?" hints instead of being silently written into JSON.
+- **Non-empty variables/switches keep their IDs**: `get_variables` / `get_switches` with `nonEmptyOnly: true` now return `{ id, name }` entries.
+- **Less context flooding**: `get_system` accepts `compact: true` (counts instead of the huge arrays); `get_map compact: true` also summarizes events unless `includeEvents: true`; `get_map_events` accepts `compact: true`.
+- **More tools**: single-item/weapon/armor getters and deleters, `update_map_info`, `delete_map`, party/start-position/terms tools, and the read-only `validate_project` health check.
+- **Safer writes**: JSON writes are now atomic (temp file + rename) and MCP tool calls are serialized so concurrent read-modify-write calls cannot lose updates.
+- **Clearer errors**: missing maps report `Map N not found` instead of a raw ENOENT.
+- **Tests**: `test/pass4.test.mjs` covers the above — 65 tools, 49 tests total.
+
 ## Safety and Best Practices
 
 1. **Backup Your Project**: Always backup your RPG Maker project before making changes
@@ -374,7 +396,7 @@ RPG-MakerMV-MCP/
 - This server modifies JSON files directly. Make sure the RPG Maker editor is closed when using it
 - Some advanced features may require manual editing in the RPG Maker editor
 - Plugin-specific data structures may not be fully supported
-- `update_*` tools only reject `id` (and map `data`/`events`) and empty updates; other unknown fields are still merged as-is so plugin-defined properties can be written, but a typo in a known field name is not caught
+- `update_*` tools reject `id`, empty updates and unknown field names (with a "did you mean" hint); map updates additionally protect `data`, `events`, `width` and `height`
 - The schema validator covers the subset of JSON Schema used by this server's tool definitions (type, required, properties, items, enum); it is not a full JSON Schema implementation
 
 ## Troubleshooting

@@ -29,7 +29,7 @@ export async function updateActor(
   actorId: number,
   updates: Partial<Actor>
 ): Promise<Actor> {
-  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: ACTOR_UPDATE_KEYS, allowUnknown: true });
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: ACTOR_UPDATE_KEYS });
 
   const actors = await getActors(projectPath);
   const actorIndex = actors.findIndex(actor => actor && actor.id === actorId);
