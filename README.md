@@ -1,41 +1,61 @@
-# RPG Maker MZ/MV/MV MCP Server
+# RPG Maker MZ/MV MCP Server
 
-A Model Context Protocol (MCP) server for RPG Maker MZ/MV & MV integration. This server provides comprehensive tools for managing game data, maps, events, skills, and system settings through the MCP protocol.
+A Model Context Protocol (MCP) server for RPG Maker MZ & MV integration. This server provides comprehensive tools for managing game data, maps, events, skills, and system settings through the MCP protocol.
+
+> **Fork note**: this fork fixes the issues found in the upstream project — see [Changes in this fork](#changes-in-this-fork).
 
 ## Features
 
 - **Actor Management**: Create, read, update, and search actors
 - **Item/Equipment Management**: Manage items, weapons, armors, and skills
-- **Skill Creation**: Create custom skills with natural language (NEW!)
+- **Skill Creation**: Create custom skills with natural language
   - Damage skills, healing skills, buffs, debuffs, status effects
   - Simplified helpers for common skill types
   - Full customization support
-- **Map Management**: Access and modify map data, tiles, and properties
+- **Map Management**: Access and modify map data, tiles, and properties; create new maps and batch-paint tiles
 - **Event Management**: Create, update, and manage map events and commands
 - **System Configuration**: Update game settings, variables, switches, and vocabulary
+- **MZ + MV support**: project layout is auto-detected (`<root>/data` for MZ, `<root>/www/data` for MV)
 - **Type Safety**: Full TypeScript support with comprehensive type definitions
-- **Error Handling**: Robust error handling and validation
+- **Error Handling**: Clear, actionable error messages and startup validation
+
+## Requirements
+
+- Node.js 18 or newer
+- An RPG Maker **MZ** or **MV** project saved at least once in the editor
 
 ## Installation
 
 ```bash
+git clone <your-fork-or-this-repo-url>
+cd RPG-MakerMV-MCP
 npm install
 npm run build
 ```
 
+`npm install` also triggers the build via the `prepare` script.
+
 ## Configuration
 
-Set the RPG Maker MZ/MV project path as an environment variable:
+Set the RPG Maker project **root** directory as an environment variable:
 
 ```bash
-# Windows
+# Windows (cmd)
 set RPGMAKER_PROJECT_PATH=C:\path\to\your\rpgmaker\project
+
+# Windows (PowerShell)
+$env:RPGMAKER_PROJECT_PATH = "C:\path\to\your\rpgmaker\project"
 
 # macOS/Linux
 export RPGMAKER_PROJECT_PATH=/path/to/your/rpgmaker/project
 ```
 
-## Usage
+`RPGMAKER_PROJECT_PATH` must point at the folder that contains `game.rmmzproject` (MZ) or `Game.rpgproject` (MV). Do **not** point it at the `data/` or `www/` subfolder — the data directory is resolved automatically:
+
+| Engine | Marker file in project root | Data directory |
+|---|---|---|
+| RPG Maker MZ | `game.rmmzproject` | `<root>/data` |
+| RPG Maker MV | `Game.rpgproject` | `<root>/www/data` |
 
 ### Running the Server
 
@@ -49,6 +69,8 @@ Or directly:
 node dist/index.js
 ```
 
+The server validates the project path on startup and prints the detected engine and data directory to stderr. If the path is invalid it exits immediately with a message explaining what is missing.
+
 ### Configuring in Claude Desktop
 
 Add to your Claude Desktop configuration file:
@@ -60,16 +82,20 @@ Add to your Claude Desktop configuration file:
 ```json
 {
   "mcpServers": {
-    "rpgmaker-mz": {
+    "rpgmaker-mz-mv": {
       "command": "node",
-      "args": ["C:/path/to/rpgmaker-mz-mcp/dist/index.js"],
+      "args": ["/absolute/path/to/RPG-MakerMV-MCP/dist/index.js"],
       "env": {
-        "RPGMAKER_PROJECT_PATH": "C:/path/to/your/rpgmaker/project"
+        "RPGMAKER_PROJECT_PATH": "/absolute/path/to/your/rpgmaker/project"
       }
     }
   }
 }
 ```
+
+Replace both paths with the absolute path to this repository and to your RPG Maker project. The same block works in any MCP client (Claude Code, Cursor, WorkBuddy, etc.); restart the client after changing the configuration.
+
+A template `.mcp.json` is included in the repository root — edit its placeholder paths before use.
 
 ## Available Tools
 
@@ -90,7 +116,7 @@ Add to your Claude Desktop configuration file:
 - `update_item` - Update an item's properties
 - `search_items` - Search items by name or description
 
-### Skill Tools (NEW!)
+### Skill Tools
 
 - `get_skill` - Get a specific skill by ID
 - `create_skill` - Create a custom skill with full control
@@ -105,6 +131,8 @@ Add to your Claude Desktop configuration file:
 
 - `get_map` - Get map data by ID
 - `get_map_infos` - Get information about all maps
+- `create_map` - Create a new map (registers it in `MapInfos.json` and returns the new map ID)
+- `paint_map` - Batch-paint tiles on a map (fill rectangles or outlines; efficient for terrain, roads, walls)
 - `get_map_events` - Get all events from a specific map
 - `get_map_event` - Get a specific event from a map
 - `update_map_event` - Update a map event's properties
@@ -125,15 +153,15 @@ Add to your Claude Desktop configuration file:
 
 ## Example Usage
 
-Once configured, you can use Claude to interact with your RPG Maker MZ/MV project:
+Once configured, you can use an AI client to interact with your RPG Maker project:
 
 ### Example 1: Get All Actors
 
 ```
-Show me all actors in my RPG Maker MZ/MV project
+Show me all actors in my RPG Maker project
 ```
 
-Claude will use the `get_actors` tool to retrieve and display all actors.
+The client will use the `get_actors` tool to retrieve and display all actors.
 
 ### Example 2: Update an Actor
 
@@ -141,15 +169,11 @@ Claude will use the `get_actors` tool to retrieve and display all actors.
 Update actor 1's name to "Hero" and initial level to 5
 ```
 
-Claude will use the `update_actor` tool with the appropriate parameters.
-
 ### Example 3: Create a New Item
 
 ```
 Create a new item called "Health Potion" that restores 50 HP
 ```
-
-Claude will help you create the item with the proper structure.
 
 ### Example 4: Search Map Events
 
@@ -157,15 +181,11 @@ Claude will help you create the item with the proper structure.
 Find all events on map 1 that contain "treasure" in their name
 ```
 
-Claude will use the `search_map_events` tool to find matching events.
-
 ### Example 5: Update Game Settings
 
 ```
 Change the game title to "My Epic Adventure"
 ```
-
-Claude will use the `update_game_title` tool to update the system data.
 
 ### Example 6: Create a Custom Skill
 
@@ -174,16 +194,12 @@ Create a fire magic skill called "Fireball" that costs 15 MP,
 targets a single enemy, and deals "a.mat * 4 - b.mdf * 2" damage
 ```
 
-Claude will use the `create_damage_skill` tool to create the skill.
-
 ### Example 7: Create a Healing Skill
 
 ```
 Create a group healing spell called "Mass Heal" that costs 30 MP,
 targets all allies, and heals "a.mat * 3 + 100" HP
 ```
-
-Claude will use the `create_healing_skill` tool to create the healing skill.
 
 ## Data Structure Reference
 
@@ -262,75 +278,103 @@ npm run build
 npm run dev
 ```
 
+### Tests
+
+```bash
+npm test
+```
+
+The test suite builds the project and runs `node --test` against temporary MZ and MV project fixtures. It covers layout detection for both engines, tool-level read/write on an MV project, a stdio MCP handshake with a real `tools/call`, and startup failure on an invalid path.
+
 ## Project Structure
 
 ```
-rpgmaker-mz-mcp/
+RPG-MakerMV-MCP/
 ├── src/
-│   ├── index.ts              # Main MCP server
+│   ├── index.ts              # Main MCP server (tool definitions + dispatch)
 │   ├── tools/
 │   │   ├── actorTools.ts     # Actor management functions
 │   │   ├── itemTools.ts      # Item/equipment management
+│   │   ├── skillTools.ts     # Skill creation/management
 │   │   ├── mapTools.ts       # Map and event management
 │   │   └── systemTools.ts    # System settings management
 │   └── utils/
-│       ├── fileHandler.ts    # File I/O utilities
+│       ├── fileHandler.ts    # File I/O, project detection, path resolution
 │       └── types.ts          # TypeScript type definitions
-├── dist/                     # Compiled JavaScript
+├── test/
+│   └── project-layout.test.mjs
+├── dist/                     # Compiled JavaScript (generated)
 ├── package.json
 ├── tsconfig.json
+├── LICENSE
 └── README.md
 ```
 
+## Changes in this fork
+
+- **MV support fixed**: `getDataPath` previously hard-coded `<root>/data`, so standard MV projects (`<root>/www/data`) always failed validation. The data directory is now auto-detected (`data/` first, then `www/data/`), and project validation/diagnostics were updated to match.
+- **`npm start` added**: the README documented it, but `package.json` had no `start` script.
+- **Startup validation**: the server now fails fast with a specific message (not a project root / no `System.json` / env var missing) instead of starting and erroring on every tool call. Successful startup logs the detected engine and data directory.
+- **Clearer runtime errors**: tool calls report the concrete reason a project path is rejected.
+- **Graceful shutdown**: `SIGINT`/`SIGTERM` handling no longer leaves unhandled rejections.
+- **Docs**: removed the author's personal `.mcp.json` paths and project-specific guides, corrected the client config example, documented `create_map` / `paint_map` and the MZ/MV layout table.
+- **License file**: added the MIT `LICENSE` file that README/package.json already declared.
+- **Tests**: added `npm test` with fixtures for both MZ and MV layouts.
+
 ## Safety and Best Practices
 
-1. **Backup Your Project**: Always backup your RPG Maker MZ/MV project before making changes
-2. **Close RPG Maker MZ/MV Editor**: Close the RPG Maker MZ/MV editor when using this server to avoid conflicts
+1. **Backup Your Project**: Always backup your RPG Maker project before making changes
+2. **Close RPG Maker Editor**: Close the RPG Maker editor when using this server to avoid conflicts
 3. **Validate Changes**: Test your game after making changes to ensure everything works correctly
 4. **Version Control**: Use git or another version control system for your project
 
 ## Limitations
 
-- This server modifies JSON files directly. Make sure the RPG Maker MZ/MV editor is closed when using it
-- Some advanced features may require manual editing in the RPG Maker MZ/MV editor
+- This server modifies JSON files directly. Make sure the RPG Maker editor is closed when using it
+- Some advanced features may require manual editing in the RPG Maker editor
 - Plugin-specific data structures may not be fully supported
+- `update_*` tools merge the given `updates` object into the record without a field whitelist — avoid passing `id` or structural fields unless you intend to change them
 
 ## Troubleshooting
 
-### "Invalid RPG Maker MZ/MV project path"
+### "Not an RPG Maker project root"
 
-Make sure the `RPGMAKER_PROJECT_PATH` environment variable points to a valid RPG Maker MZ or MV project directory containing:
-- `game.rmmzproject` file (MZ) or `Game.rpgproject` file (MV)
-- `data/` directory with `System.json`
+`RPGMAKER_PROJECT_PATH` must point to the folder containing `game.rmmzproject` (MZ) or `Game.rpgproject` (MV). Do not point it at `data/` or `www/`.
+
+### "No System.json found under ..."
+
+The project root is correct but no `data/System.json` (MZ) or `www/data/System.json` (MV) exists. Open and save the project once in the RPG Maker editor.
 
 ### Changes Not Appearing
 
-1. Make sure the RPG Maker MZ/MV editor is closed
+1. Make sure the RPG Maker editor is closed
 2. Verify the project path is correct
 3. Check that the JSON files have write permissions
 
 ### Tool Not Found
 
-Restart Claude Desktop after updating the configuration file.
+Restart the MCP client after updating the configuration file.
 
 ## Contributing
 
 Contributions are welcome! Please ensure:
+
 - Code follows TypeScript best practices
 - All functions include proper error handling
 - Type definitions are updated for new features
 - Documentation is updated accordingly
+- `npm test` passes
 
 ## License
 
-MIT
+MIT — see [LICENSE](LICENSE).
 
 ## Resources
 
-- [RPG Maker MZ/MV Official Website](https://www.rpgmakerweb.com/products/rpg-maker-mz)
+- [RPG Maker MZ Official Website](https://www.rpgmakerweb.com/products/rpg-maker-mz)
 - [Model Context Protocol Documentation](https://modelcontextprotocol.io/)
-- [RPG Maker MZ/MV Database Structure](https://github.com/rpgtkoolmv/rmmz-api-reference)
+- [RPG Maker MZ Database Structure](https://github.com/rpgtkoolmv/rmmz-api-reference)
 
 ## Support
 
-For issues and feature requests, please open an issue on the project repository.
+For issues and feature requests, please open an issue on the repository.

@@ -10,7 +10,12 @@
   "scripts": {
     "build": "tsc",
     "dev": "tsc --watch",
+    "start": "node dist/index.js",
+    "test": "npm run build && node --test test/*.test.mjs",
     "prepare": "npm run build"
+  },
+  "engines": {
+    "node": ">=18"
   },
   "keywords": [
     "mcp",

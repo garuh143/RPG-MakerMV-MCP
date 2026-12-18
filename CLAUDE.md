@@ -8,10 +8,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 npm install          # installs deps AND triggers build via prepare script
 npm run build        # tsc compilation to dist/
 npm run dev          # tsc --watch
-node dist/index.js   # run the MCP server (reads RPGMAKER_PROJECT_PATH env var)
+npm start            # run the MCP server (reads RPGMAKER_PROJECT_PATH env var)
+npm test             # build + node --test test/*.test.mjs
 ```
 
-No test framework, linter, or formatter is configured. No `npm start` script exists.
+No linter or formatter is configured. Tests use the built-in `node:test` runner (Node 18+) against temporary MZ/MV project fixtures in `test/`.
 
 ## Architecture
 
@@ -33,7 +34,8 @@ This is an MCP (Model Context Protocol) server that lets AI clients read/write R
 - **Delete**: Sets array element to `null` (RPG Maker convention). Skill deletion blocks IDs 1-2 (Attack/Guard).
 - **Search**: Loads full array, case-insensitive filter on `name`/`description`/`nickname`.
 - **ESM imports**: Must use `.js` extensions (Node16 module resolution with `"type": "module"`).
-- **MV support**: `validateProjectPath` accepts both `game.rmmzproject` (MZ) and `Game.rpgproject` (MV). Core data JSON format is shared between both engines.
+- **MV support**: `detectProject` accepts both `game.rmmzproject` (MZ) and `Game.rpgproject` (MV). Data lives in `<root>/data` for MZ and `<root>/www/data` for MV; `getDataPath`/`getMapPath` auto-detect via `resolveDataDirSync` (checks `data/System.json`, then `www/data/System.json`). Core data JSON format is shared between both engines.
+- **Startup validation**: `run()` calls `describeProjectProblem` and exits with code 1 on an invalid `RPGMAKER_PROJECT_PATH`; the same helper produces per-call error messages.
 
 ## Configuration
 
@@ -41,14 +43,14 @@ Required env var: `RPGMAKER_PROJECT_PATH` — absolute path to an RPG Maker proj
 
 The `.mcp.json` in the project root registers this server for Claude Code. The `claude_desktop_config.json` (at `%APPDATA%\Claude\`) registers it for Claude Desktop — these are separate environments with separate configs.
 
-## Tool Inventory (28 exposed via MCP)
+## Tool Inventory (37 exposed via MCP)
 
 | Category | Count | Examples |
 |----------|-------|---------|
 | Actor | 5 | `get_actors`, `create_actor`, `search_actors` |
-| Item/Weapon/Armor | 5 | `get_items`, `get_weapons`, `update_item` |
+| Item/Weapon/Armor | 6 | `get_items`, `get_weapons`, `update_item`, `search_items` |
 | Skill | 9 | `create_damage_skill`, `create_healing_skill`, `create_buff_skill`, `create_state_skill` |
-| Map/Event | 8 | `get_map`, `create_map_event`, `add_event_command` |
+| Map/Event | 10 | `get_map`, `create_map`, `paint_map`, `create_map_event`, `add_event_command` |
 | System | 8 | `get_game_title`, `set_variable_name`, `update_starting_position` |
 
 Note: Several exported functions in tool modules (e.g., `deleteActor`, `updateMap`, `setMapTile`, `createDebuffSkill`) are **not wired** as MCP tools — they exist in source but have no tool definitions or dispatch cases.

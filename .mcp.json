@@ -1,12 +1,12 @@
 {
   "mcpServers": {
-    "rpgmaker-mz": {
+    "rpgmaker-mz-mv": {
       "command": "node",
       "args": [
-        "d:/GitRepo/-rpgmaker-mz-mcp/dist/index.js"
+        "/absolute/path/to/RPG-MakerMV-MCP/dist/index.js"
       ],
       "env": {
-        "RPGMAKER_PROJECT_PATH": "C:/Users/basto/OneDrive/Documents/Games/Project1"
+        "RPGMAKER_PROJECT_PATH": "/absolute/path/to/your/rpgmaker/project"
       }
     }
   }

@@ -8,7 +8,7 @@ import {
   Tool,
 } from '@modelcontextprotocol/sdk/types.js';
 
-import { validateProjectPath } from './utils/fileHandler.js';
+import { describeProjectProblem, detectProject } from './utils/fileHandler.js';
 import * as actorTools from './tools/actorTools.js';
 import * as itemTools from './tools/itemTools.js';
 import * as mapTools from './tools/mapTools.js';
@@ -52,10 +52,16 @@ class RPGMakerServer {
       console.error('[MCP Error]', error);
     };
 
-    process.on('SIGINT', async () => {
-      await this.server.close();
+    const closeAndExit = async () => {
+      try {
+        await this.server.close();
+      } catch (error) {
+        console.error('[MCP Error] failed to close server:', error);
+      }
       process.exit(0);
-    });
+    };
+    process.on('SIGINT', closeAndExit);
+    process.on('SIGTERM', closeAndExit);
   }
 
   private setupHandlers(): void {
@@ -69,13 +75,9 @@ class RPGMakerServer {
     // Handle tool execution
     this.server.setRequestHandler(CallToolRequestSchema, async (request) => {
       try {
-        if (!this.projectPath) {
-          throw new Error('RPGMAKER_PROJECT_PATH environment variable not set');
-        }
-
-        const isValid = await validateProjectPath(this.projectPath);
-        if (!isValid) {
-          throw new Error('Invalid RPG Maker MZ/MV project path');
+        const problem = await describeProjectProblem(this.projectPath);
+        if (problem) {
+          throw new Error(problem);
         }
 
         return await this.handleToolCall(request.params.name, request.params.arguments || {});
@@ -786,6 +788,21 @@ class RPGMakerServer {
   }
 
   async run(): Promise<void> {
+    // Fail fast with an actionable message instead of starting a server that
+    // errors on every tool call.
+    const problem = await describeProjectProblem(this.projectPath);
+    if (problem) {
+      console.error(`[rpgmaker-mcp] ${problem}`);
+      process.exit(1);
+    }
+
+    const project = await detectProject(this.projectPath);
+    if (project) {
+      console.error(
+        `[rpgmaker-mcp] RPG Maker ${project.kind.toUpperCase()} project: ${project.root} (data: ${project.dataDir})`
+      );
+    }
+
     const transport = new StdioServerTransport();
     await this.server.connect(transport);
     console.error('RPG Maker MZ/MV MCP server running on stdio');
