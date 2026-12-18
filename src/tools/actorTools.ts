@@ -1,5 +1,9 @@
 import { readJsonFile, writeJsonFile, getDataPath } from '../utils/fileHandler.js';
+import { validateUpdates } from '../utils/validate.js';
 import { Actor } from '../utils/types.js';
+
+/** Fields that update_actor is allowed to change (id is never updatable). */
+export const ACTOR_UPDATE_KEYS = ['name', 'nickname', 'profile', 'classId', 'initialLevel', 'maxLevel', 'characterName', 'characterIndex', 'faceName', 'faceIndex', 'battlerName', 'traits', 'equips', 'note'] as const;
 
 /**
  * Get all actors from the project
@@ -25,6 +29,8 @@ export async function updateActor(
   actorId: number,
   updates: Partial<Actor>
 ): Promise<Actor> {
+  const safeUpdates = validateUpdates(updates, { protectedKeys: ['id'], allowedKeys: ACTOR_UPDATE_KEYS });
+
   const actors = await getActors(projectPath);
   const actorIndex = actors.findIndex(actor => actor && actor.id === actorId);
 
@@ -32,7 +38,7 @@ export async function updateActor(
     throw new Error(`Actor with ID ${actorId} not found`);
   }
 
-  actors[actorIndex] = { ...actors[actorIndex], ...updates };
+  actors[actorIndex] = { ...actors[actorIndex], ...safeUpdates, id: actorId };
 
   const actorsPath = getDataPath(projectPath, 'Actors.json');
   await writeJsonFile(actorsPath, actors);
@@ -41,11 +47,32 @@ export async function updateActor(
 }
 
 /**
+ * Default field values for a newly created actor, mirroring what the RPG Maker
+ * editor writes when you create a blank actor. Without these the editor fails
+ * to open the actor / crashes on missing fields.
+ */
+const DEFAULT_ACTOR: Omit<Actor, 'id' | 'name'> = {
+  nickname: '',
+  profile: '',
+  classId: 1,
+  initialLevel: 1,
+  maxLevel: 99,
+  characterName: '',
+  characterIndex: 0,
+  faceName: '',
+  faceIndex: 0,
+  battlerName: '',
+  traits: [],
+  equips: [],
+  note: ''
+};
+
+/**
  * Create a new actor
  */
 export async function createActor(
   projectPath: string,
-  actorData: Omit<Actor, 'id'>
+  actorData: Partial<Omit<Actor, 'name'>> & Pick<Actor, 'name'>
 ): Promise<Actor> {
   const actors = await getActors(projectPath);
 
@@ -54,12 +81,20 @@ export async function createActor(
     return actor && actor.id > max ? actor.id : max;
   }, 0);
 
+  // Spread first so the auto-generated ID cannot be overridden by caller data
+  const newId = maxId + 1;
   const newActor: Actor = {
-    id: maxId + 1,
-    ...actorData
+    ...DEFAULT_ACTOR,
+    ...actorData,
+    id: newId
   };
 
-  actors.push(newActor);
+  // RPG Maker indexes Actors.json by actor id, so place it at index newId
+  // (padding with null when the array is shorter than the id).
+  while (actors.length <= newId) {
+    actors.push(null as any);
+  }
+  actors[newId] = newActor;
 
   const actorsPath = getDataPath(projectPath, 'Actors.json');
   await writeJsonFile(actorsPath, actors);
@@ -95,8 +130,8 @@ export async function searchActors(projectPath: string, searchTerm: string): Pro
 
   return actors.filter(actor =>
     actor && (
-      actor.name.toLowerCase().includes(lowerSearchTerm) ||
-      actor.nickname.toLowerCase().includes(lowerSearchTerm)
+      (actor.name ?? '').toLowerCase().includes(lowerSearchTerm) ||
+      (actor.nickname ?? '').toLowerCase().includes(lowerSearchTerm)
     )
   );
 }
