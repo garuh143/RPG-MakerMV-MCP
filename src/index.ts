@@ -194,6 +194,17 @@ class RPGMakerServer {
         },
       },
       {
+        name: 'delete_actor',
+        description: 'Delete an actor by ID. Sets the Actors.json slot to null (RPG Maker convention); the ID is not reused.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            actorId: { type: 'number', description: 'The ID of the actor to delete' },
+          },
+          required: ['actorId'],
+        },
+      },
+      {
         name: 'search_actors',
         description: 'Search actors by name or nickname',
         inputSchema: {
@@ -332,6 +343,22 @@ class RPGMakerServer {
         },
       },
       {
+        name: 'create_debuff_skill',
+        description: 'Create a debuff skill (simplified)',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Skill name' },
+            debuffType: { type: 'number', description: 'Debuff type (2=ATK, 3=DEF, 4=MAT, 5=MDF, 6=AGI)' },
+            turns: { type: 'number', description: 'Number of turns the debuff lasts' },
+            mpCost: { type: 'number', description: 'MP cost' },
+            scope: { type: 'number', description: 'Target scope (1=enemy single, 2=enemy all)' },
+            description: { type: 'string', description: 'Skill description' },
+          },
+          required: ['name', 'debuffType', 'turns', 'mpCost', 'scope'],
+        },
+      },
+      {
         name: 'create_state_skill',
         description: 'Create a state-inflicting skill (poison, sleep, etc.)',
         inputSchema: {
@@ -360,6 +387,17 @@ class RPGMakerServer {
         },
       },
       {
+        name: 'delete_skill',
+        description: 'Delete a skill by ID. Sets the Skills.json slot to null; core skills 1 (Attack) and 2 (Guard) cannot be deleted.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            skillId: { type: 'number', description: 'The ID of the skill to delete' },
+          },
+          required: ['skillId'],
+        },
+      },
+      {
         name: 'search_skills',
         description: 'Search skills by name or description',
         inputSchema: {
@@ -380,6 +418,88 @@ class RPGMakerServer {
             updates: { type: 'object' },
           },
           required: ['itemId', 'updates'],
+        },
+      },
+      {
+        name: 'create_item',
+        description: 'Create a new item in Items.json. The ID is assigned automatically (max existing ID + 1); editor default fields are filled in.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Item name' },
+            description: { type: 'string', description: 'Item description' },
+            iconIndex: { type: 'number', description: 'Icon index' },
+            itypeId: { type: 'number', description: 'Item type ID (1=regular item, 2=key item, ...)' },
+            price: { type: 'number', description: 'Price in gold (0 = not sold in shops)' },
+            consumable: { type: 'boolean', description: 'Whether the item is consumed on use (default: true)' },
+            effects: { type: 'array', description: 'Item effects (e.g. [{ code: 11, dataId: 0, value1: 500, value2: 0 }] for HP recovery)' },
+            traits: { type: 'array', description: 'Traits array' },
+            note: { type: 'string', description: 'Note field' },
+          },
+          required: ['name'],
+        },
+      },
+      {
+        name: 'update_weapon',
+        description: 'Update a weapon\'s properties',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            weaponId: { type: 'number', description: 'The ID of the weapon to update' },
+            updates: { type: 'object', description: 'Properties to update (name, description, iconIndex, wtypeId, price, params, traits, etypeId, animationId, note)' },
+          },
+          required: ['weaponId', 'updates'],
+        },
+      },
+      {
+        name: 'update_armor',
+        description: 'Update an armor\'s properties',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            armorId: { type: 'number', description: 'The ID of the armor to update' },
+            updates: { type: 'object', description: 'Properties to update (name, description, iconIndex, atypeId, price, params, traits, etypeId, note)' },
+          },
+          required: ['armorId', 'updates'],
+        },
+      },
+      {
+        name: 'create_weapon',
+        description: 'Create a new weapon in Weapons.json. The ID is assigned automatically (max existing ID + 1); editor default fields are filled in.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Weapon name' },
+            description: { type: 'string', description: 'Weapon description' },
+            iconIndex: { type: 'number', description: 'Icon index' },
+            wtypeId: { type: 'number', description: 'Weapon type ID (default: 1)' },
+            price: { type: 'number', description: 'Price in gold' },
+            params: { type: 'array', description: 'Parameter modifiers [mhp, mmp, atk, def, mat, mdf, agi, luk]' },
+            traits: { type: 'array', description: 'Traits array' },
+            etypeId: { type: 'number', description: 'Equipment type ID (default: 1)' },
+            animationId: { type: 'number', description: 'Attack animation ID (default: 1)' },
+            note: { type: 'string', description: 'Note field' },
+          },
+          required: ['name'],
+        },
+      },
+      {
+        name: 'create_armor',
+        description: 'Create a new armor in Armors.json. The ID is assigned automatically (max existing ID + 1); editor default fields are filled in.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            name: { type: 'string', description: 'Armor name' },
+            description: { type: 'string', description: 'Armor description' },
+            iconIndex: { type: 'number', description: 'Icon index' },
+            atypeId: { type: 'number', description: 'Armor type ID (default: 1)' },
+            price: { type: 'number', description: 'Price in gold' },
+            params: { type: 'array', description: 'Parameter modifiers [mhp, mmp, atk, def, mat, mdf, agi, luk]' },
+            traits: { type: 'array', description: 'Traits array' },
+            etypeId: { type: 'number', description: 'Equipment type ID (default: 1)' },
+            note: { type: 'string', description: 'Note field' },
+          },
+          required: ['name'],
         },
       },
       {
@@ -591,6 +711,45 @@ class RPGMakerServer {
           required: ['mapId', 'operations'],
         },
       },
+      {
+        name: 'update_map',
+        description: 'Update map properties (displayName, note, encounterStep, tilesetId, scrollType, disableDashing, bgm, bgs, parallax..., battleback...). The tiles array and events cannot be changed through this tool.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mapId: { type: 'number', description: 'The ID of the map to update' },
+            updates: { type: 'object', description: 'Map properties to update (id, data and events are rejected)' },
+          },
+          required: ['mapId', 'updates'],
+        },
+      },
+      {
+        name: 'set_map_tile',
+        description: 'Set a single tile on one layer of a map.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mapId: { type: 'number', description: 'The ID of the map' },
+            x: { type: 'number', description: 'Tile X coordinate (0-based)' },
+            y: { type: 'number', description: 'Tile Y coordinate (0-based)' },
+            layer: { type: 'number', description: 'Tile layer (0-5)' },
+            tileId: { type: 'number', description: 'Tile ID (0 clears the tile)' },
+          },
+          required: ['mapId', 'x', 'y', 'layer', 'tileId'],
+        },
+      },
+      {
+        name: 'delete_map_event',
+        description: 'Delete an event from a map by ID. Sets the events slot to null; the event ID is not reused.',
+        inputSchema: {
+          type: 'object',
+          properties: {
+            mapId: { type: 'number', description: 'The ID of the map' },
+            eventId: { type: 'number', description: 'The ID of the event to delete' },
+          },
+          required: ['mapId', 'eventId'],
+        },
+      },
 
       // System Tools
       {
@@ -710,6 +869,11 @@ class RPGMakerServer {
         return await actorTools.updateActor(this.projectPath, args.actorId, args.updates);
       case 'create_actor':
         return await actorTools.createActor(this.projectPath, args);
+      case 'delete_actor': {
+        const deleted = await actorTools.deleteActor(this.projectPath, args.actorId);
+        if (!deleted) throw new Error(`Actor with ID ${args.actorId} not found`);
+        return { success: true };
+      }
       case 'search_actors':
         return await actorTools.searchActors(this.projectPath, args.searchTerm);
 
@@ -722,6 +886,16 @@ class RPGMakerServer {
         return await itemTools.getArmors(this.projectPath);
       case 'update_item':
         return await itemTools.updateItem(this.projectPath, args.itemId, args.updates);
+      case 'create_item':
+        return await itemTools.createItem(this.projectPath, args);
+      case 'update_weapon':
+        return await itemTools.updateWeapon(this.projectPath, args.weaponId, args.updates);
+      case 'update_armor':
+        return await itemTools.updateArmor(this.projectPath, args.armorId, args.updates);
+      case 'create_weapon':
+        return await itemTools.createWeapon(this.projectPath, args);
+      case 'create_armor':
+        return await itemTools.createArmor(this.projectPath, args);
       case 'search_items':
         return await itemTools.searchItems(this.projectPath, args.searchTerm);
 
@@ -761,6 +935,16 @@ class RPGMakerServer {
           args.scope,
           args.description
         );
+      case 'create_debuff_skill':
+        return await skillTools.createDebuffSkill(
+          this.projectPath,
+          args.name,
+          args.debuffType,
+          args.turns,
+          args.mpCost,
+          args.scope,
+          args.description
+        );
       case 'create_state_skill':
         return await skillTools.createStateSkill(
           this.projectPath,
@@ -773,6 +957,11 @@ class RPGMakerServer {
         );
       case 'update_skill':
         return await skillTools.updateSkill(this.projectPath, args.skillId, args.updates);
+      case 'delete_skill': {
+        const deleted = await skillTools.deleteSkill(this.projectPath, args.skillId);
+        if (!deleted) throw new Error(`Skill with ID ${args.skillId} not found`);
+        return { success: true };
+      }
       case 'search_skills':
         return await skillTools.searchSkills(this.projectPath, args.searchTerm);
 
@@ -804,6 +993,16 @@ class RPGMakerServer {
         return await mapTools.createMap(this.projectPath, args);
       case 'paint_map':
         return await mapTools.paintMap(this.projectPath, args.mapId, args.operations);
+      case 'update_map':
+        return await mapTools.updateMap(this.projectPath, args.mapId, args.updates);
+      case 'set_map_tile':
+        await mapTools.setMapTile(this.projectPath, args.mapId, args.x, args.y, args.layer, args.tileId);
+        return { success: true };
+      case 'delete_map_event': {
+        const deleted = await mapTools.deleteMapEvent(this.projectPath, args.mapId, args.eventId);
+        if (!deleted) throw new Error(`Event ${args.eventId} not found on map ${args.mapId}`);
+        return { success: true };
+      }
 
       // System Tools
       case 'get_system':

@@ -62,7 +62,7 @@ export async function createSkill(
     id: maxId + 1,
     name: skillData.name,
     description: skillData.description || '',
-    iconIndex: skillData.iconIndex || 64,
+    iconIndex: skillData.iconIndex ?? 64,
     mpCost: skillData.mpCost || 0,
     tpCost: skillData.tpCost || 0,
     tpGain: 0,
@@ -91,7 +91,10 @@ export async function createSkill(
     traits: []
   };
 
-  skills.push(newSkill);
+  // RPG Maker data arrays are indexed by id (data[id].id === id). Pad with
+  // nulls so a sparse/short array still places the skill at index === id.
+  while (skills.length <= newSkill.id) skills.push(null as any);
+  skills[newSkill.id] = newSkill;
 
   const skillsPath = getDataPath(projectPath, 'Skills.json');
   await writeJsonFile(skillsPath, skills);
@@ -157,8 +160,8 @@ export async function searchSkills(projectPath: string, searchTerm: string): Pro
 
   return skills.filter(skill =>
     skill && (
-      skill.name.toLowerCase().includes(lowerSearchTerm) ||
-      skill.description.toLowerCase().includes(lowerSearchTerm)
+      (skill.name ?? '').toLowerCase().includes(lowerSearchTerm) ||
+      (skill.description ?? '').toLowerCase().includes(lowerSearchTerm)
     )
   );
 }

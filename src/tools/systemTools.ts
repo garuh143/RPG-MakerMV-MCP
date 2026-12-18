@@ -1,4 +1,4 @@
-import { readJsonFile, writeJsonFile, getDataPath } from '../utils/fileHandler.js';
+import { readJsonFile, writeJsonFile, getDataPath, getMapPath } from '../utils/fileHandler.js';
 import { validateUpdates } from '../utils/validate.js';
 import { SystemData } from '../utils/types.js';
 
@@ -51,6 +51,12 @@ export async function setVariableName(
   name: string
 ): Promise<void> {
   const system = await getSystem(projectPath);
+  if (!Array.isArray(system.variables)) {
+    throw new Error('System.json has no variables array');
+  }
+  if (!Number.isInteger(variableId) || variableId < 0 || variableId >= system.variables.length) {
+    throw new Error(`Variable ID ${variableId} is out of range (0-${system.variables.length - 1})`);
+  }
   system.variables[variableId] = name;
 
   const systemPath = getDataPath(projectPath, 'System.json');
@@ -81,6 +87,12 @@ export async function setSwitchName(
   name: string
 ): Promise<void> {
   const system = await getSystem(projectPath);
+  if (!Array.isArray(system.switches)) {
+    throw new Error('System.json has no switches array');
+  }
+  if (!Number.isInteger(switchId) || switchId < 0 || switchId >= system.switches.length) {
+    throw new Error(`Switch ID ${switchId} is out of range (0-${system.switches.length - 1})`);
+  }
   system.switches[switchId] = name;
 
   const systemPath = getDataPath(projectPath, 'System.json');
@@ -132,6 +144,19 @@ export async function updateStartingPosition(
   x: number,
   y: number
 ): Promise<void> {
+  if (!Number.isInteger(mapId) || mapId < 1) {
+    throw new Error(`Start map ID must be a positive integer, got ${mapId}`);
+  }
+  if (!Number.isInteger(x) || !Number.isInteger(y) || x < 0 || y < 0) {
+    throw new Error(`Start position must be non-negative integers, got (${x}, ${y})`);
+  }
+  // Make sure the target map actually exists and the position is inside it
+  const map = await readJsonFile<{ width?: number; height?: number }>(getMapPath(projectPath, mapId));
+  if (typeof map.width === 'number' && typeof map.height === 'number' &&
+      (x >= map.width || y >= map.height)) {
+    throw new Error(`Start position (${x}, ${y}) is outside map ${mapId} (${map.width}x${map.height}, 0-based)`);
+  }
+
   const system = await getSystem(projectPath);
   system.startMapId = mapId;
   system.startX = x;

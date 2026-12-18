@@ -289,6 +289,14 @@ export async function createMapEvent(
 ): Promise<MapEvent> {
   const map = await getMap(projectPath, mapId);
 
+  if (!Number.isInteger(eventData.x) || !Number.isInteger(eventData.y) ||
+      eventData.x < 0 || eventData.x >= map.width ||
+      eventData.y < 0 || eventData.y >= map.height) {
+    throw new Error(
+      `Position (${eventData.x}, ${eventData.y}) is outside map ${mapId} (${map.width}x${map.height}, 0-based)`
+    );
+  }
+
   // Find the next available event ID
   const maxId = map.events.reduce((max, event, index) => {
     return event && index > max ? index : max;
@@ -378,8 +386,11 @@ export async function addEventCommand(
 
   const commandList = event.pages[pageIndex].list;
 
-  if (position !== undefined && position >= 0 && position < commandList.length - 1) {
-    // Insert at specific position (before the end command)
+  if (position !== undefined) {
+    // Insert at a specific position (before the end command)
+    if (!Number.isInteger(position) || position < 0 || position > commandList.length - 1) {
+      throw new Error(`Position ${position} is out of range (0-${commandList.length - 1})`);
+    }
     commandList.splice(position, 0, command);
   } else {
     // Add before the end command (code 0)
@@ -422,6 +433,9 @@ export async function setMapTile(
   if (x < 0 || x >= map.width || y < 0 || y >= map.height) {
     throw new Error(`Position (${x}, ${y}) is out of map bounds`);
   }
+  if (!Number.isInteger(layer) || layer < 0 || layer > 5) {
+    throw new Error(`Layer ${layer} is invalid (expected an integer 0-5)`);
+  }
 
   // RPG Maker MZ/MV stores tiles in a 1D array with 6 layers
   // Index = (layer * height + y) * width + x
@@ -457,13 +471,15 @@ export async function paintMap(
     const { x1, y1, x2, y2, layer, tileId } = op;
     const isOutline = op.type === 'outline';
 
+    if (!Number.isInteger(layer) || layer < 0 || layer > 5) {
+      throw new Error(`Layer ${layer} is invalid (expected an integer 0-5)`);
+    }
+
     // Bounds check
     const cx1 = Math.max(0, Math.min(x1, x2));
     const cy1 = Math.max(0, Math.min(y1, y2));
     const cx2 = Math.min(map.width - 1, Math.max(x1, x2));
     const cy2 = Math.min(map.height - 1, Math.max(y1, y2));
-
-    if (layer < 0 || layer > 5) continue;
 
     for (let y = cy1; y <= cy2; y++) {
       for (let x = cx1; x <= cx2; x++) {

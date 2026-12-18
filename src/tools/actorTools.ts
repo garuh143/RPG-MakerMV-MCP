@@ -82,13 +82,19 @@ export async function createActor(
   }, 0);
 
   // Spread first so the auto-generated ID cannot be overridden by caller data
+  const newId = maxId + 1;
   const newActor: Actor = {
     ...DEFAULT_ACTOR,
     ...actorData,
-    id: maxId + 1
+    id: newId
   };
 
-  actors.push(newActor);
+  // RPG Maker indexes Actors.json by actor id, so place it at index newId
+  // (padding with null when the array is shorter than the id).
+  while (actors.length <= newId) {
+    actors.push(null as any);
+  }
+  actors[newId] = newActor;
 
   const actorsPath = getDataPath(projectPath, 'Actors.json');
   await writeJsonFile(actorsPath, actors);
@@ -124,8 +130,8 @@ export async function searchActors(projectPath: string, searchTerm: string): Pro
 
   return actors.filter(actor =>
     actor && (
-      actor.name.toLowerCase().includes(lowerSearchTerm) ||
-      actor.nickname.toLowerCase().includes(lowerSearchTerm)
+      (actor.name ?? '').toLowerCase().includes(lowerSearchTerm) ||
+      (actor.nickname ?? '').toLowerCase().includes(lowerSearchTerm)
     )
   );
 }

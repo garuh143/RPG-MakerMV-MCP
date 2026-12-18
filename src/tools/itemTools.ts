@@ -102,19 +102,113 @@ export async function createItem(
     return item && item.id > max ? item.id : max;
   }, 0);
 
+  const newId = maxId + 1;
+
   // Spread first so the auto-generated ID cannot be overridden by caller data.
   const newItem: Item = {
     ...DEFAULT_ITEM,
     ...itemData,
-    id: maxId + 1
+    id: newId
   };
 
-  items.push(newItem);
+  // RPG Maker data arrays are indexed by id (data[id].id === id). Pad with
+  // nulls so a sparse/short array still places the new item at index === id.
+  while (items.length <= newId) items.push(null as any);
+  items[newId] = newItem;
 
   const itemsPath = getDataPath(projectPath, 'Items.json');
   await writeJsonFile(itemsPath, items);
 
   return newItem;
+}
+
+/** Default field values for a newly created weapon (mirrors the RPG Maker editor). */
+const DEFAULT_WEAPON: Omit<Weapon, 'id' | 'name'> = {
+  description: '',
+  iconIndex: 0,
+  wtypeId: 1,
+  price: 0,
+  params: [0, 0, 0, 0, 0, 0, 0, 0],
+  traits: [],
+  etypeId: 1,
+  animationId: 1,
+  note: ''
+};
+
+/**
+ * Create a new weapon
+ */
+export async function createWeapon(
+  projectPath: string,
+  weaponData: Partial<Omit<Weapon, 'name'>> & Pick<Weapon, 'name'>
+): Promise<Weapon> {
+  const weapons = await getWeapons(projectPath);
+
+  const maxId = weapons.reduce((max, weapon) => {
+    return weapon && weapon.id > max ? weapon.id : max;
+  }, 0);
+
+  const newId = maxId + 1;
+
+  // Spread first so the auto-generated ID cannot be overridden by caller data.
+  const newWeapon: Weapon = {
+    ...DEFAULT_WEAPON,
+    ...weaponData,
+    id: newId
+  };
+
+  // Weapons.json is indexed by id (data[id].id === id).
+  while (weapons.length <= newId) weapons.push(null as any);
+  weapons[newId] = newWeapon;
+
+  const weaponsPath = getDataPath(projectPath, 'Weapons.json');
+  await writeJsonFile(weaponsPath, weapons);
+
+  return newWeapon;
+}
+
+/** Default field values for a newly created armor (mirrors the RPG Maker editor). */
+const DEFAULT_ARMOR: Omit<Armor, 'id' | 'name'> = {
+  description: '',
+  iconIndex: 0,
+  atypeId: 1,
+  price: 0,
+  params: [0, 0, 0, 0, 0, 0, 0, 0],
+  traits: [],
+  etypeId: 1,
+  note: ''
+};
+
+/**
+ * Create a new armor
+ */
+export async function createArmor(
+  projectPath: string,
+  armorData: Partial<Omit<Armor, 'name'>> & Pick<Armor, 'name'>
+): Promise<Armor> {
+  const armors = await getArmors(projectPath);
+
+  const maxId = armors.reduce((max, armor) => {
+    return armor && armor.id > max ? armor.id : max;
+  }, 0);
+
+  const newId = maxId + 1;
+
+  // Spread first so the auto-generated ID cannot be overridden by caller data.
+  const newArmor: Armor = {
+    ...DEFAULT_ARMOR,
+    ...armorData,
+    id: newId
+  };
+
+  // Armors.json is indexed by id (data[id].id === id).
+  while (armors.length <= newId) armors.push(null as any);
+  armors[newId] = newArmor;
+
+  const armorsPath = getDataPath(projectPath, 'Armors.json');
+  await writeJsonFile(armorsPath, armors);
+
+  return newArmor;
 }
 
 /**
@@ -183,8 +277,8 @@ export async function searchItems(projectPath: string, searchTerm: string): Prom
 
   return items.filter(item =>
     item && (
-      item.name.toLowerCase().includes(lowerSearchTerm) ||
-      item.description.toLowerCase().includes(lowerSearchTerm)
+      (item.name ?? '').toLowerCase().includes(lowerSearchTerm) ||
+      (item.description ?? '').toLowerCase().includes(lowerSearchTerm)
     )
   );
 }

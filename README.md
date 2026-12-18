@@ -105,6 +105,7 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `get_actor` - Get a specific actor by ID
 - `update_actor` - Update an actor's properties
 - `create_actor` - Create a new actor
+- `delete_actor` - Delete an actor by ID (slot set to `null`)
 - `search_actors` - Search actors by name or nickname
 
 ### Item Tools
@@ -113,7 +114,12 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `get_weapons` - Get all weapons from the project
 - `get_armors` - Get all armors from the project
 - `get_skills` - Get all skills from the project
+- `create_item` - Create a new item (auto ID, editor defaults)
 - `update_item` - Update an item's properties
+- `create_weapon` - Create a new weapon (auto ID, editor defaults)
+- `update_weapon` - Update a weapon's properties
+- `create_armor` - Create a new armor (auto ID, editor defaults)
+- `update_armor` - Update an armor's properties
 - `search_items` - Search items by name or description
 
 ### Skill Tools
@@ -123,8 +129,10 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `create_damage_skill` - Create a damage-dealing skill (simplified)
 - `create_healing_skill` - Create a healing skill (simplified)
 - `create_buff_skill` - Create a buff skill (simplified)
+- `create_debuff_skill` - Create a debuff skill (simplified)
 - `create_state_skill` - Create a state-inflicting skill (simplified)
 - `update_skill` - Update a skill's properties
+- `delete_skill` - Delete a skill by ID (core skills 1-2 are protected)
 - `search_skills` - Search skills by name or description
 
 ### Map Tools
@@ -132,11 +140,14 @@ A template `.mcp.json` is included in the repository root — edit its placehold
 - `get_map` - Get map data by ID
 - `get_map_infos` - Get information about all maps
 - `create_map` - Create a new map (registers it in `MapInfos.json` and returns the new map ID)
+- `update_map` - Update map properties (display name, encounter step, BGM/BGS, tileset, ...)
 - `paint_map` - Batch-paint tiles on a map (fill rectangles or outlines; efficient for terrain, roads, walls)
+- `set_map_tile` - Set a single tile on one layer
 - `get_map_events` - Get all events from a specific map
 - `get_map_event` - Get a specific event from a map
 - `update_map_event` - Update a map event's properties
 - `create_map_event` - Create a new event on a map
+- `delete_map_event` - Delete an event from a map
 - `search_map_events` - Search events on a map by name
 - `add_event_command` - Add a command to an event page
 
@@ -305,7 +316,9 @@ RPG-MakerMV-MCP/
 │       └── types.ts          # TypeScript type definitions
 ├── test/
 │   ├── project-layout.test.mjs
-│   └── optimizations.test.mjs
+│   ├── optimizations.test.mjs
+│   ├── cn-item-skill.test.mjs
+│   └── phase3.test.mjs
 ├── dist/                     # Compiled JavaScript (generated)
 ├── package.json
 ├── tsconfig.json
@@ -339,6 +352,15 @@ RPG-MakerMV-MCP/
 - **De-duplication**: `itemTools` no longer re-implements `getSkills`/`updateSkill`; it re-exports the `skillTools` versions.
 - **Single source of version**: the MCP `serverInfo.version` is read from `package.json`.
 - **Tests**: `test/optimizations.test.mjs` covers all of the above through both direct module calls and the real stdio MCP server.
+
+### Third pass: complete the CRUD surface and harden validation
+
+- **New MCP tools wired up** (the module functions already existed but were never exposed): `delete_actor`, `create_item`, `update_weapon`, `update_armor`, `create_debuff_skill`, `delete_skill`, `update_map`, `set_map_tile`, `delete_map_event`.
+- **New item / weapon / armor creation**: `create_item`, `create_weapon`, `create_armor` assign the next ID automatically (caller-supplied `id` cannot override it), fill in editor defaults, and place the record at `array[id]` so `data[id].id === id` always holds — also fixed for `create_actor` and `create_skill` when the source array is shorter than the new ID.
+- **Map validation**: `create_map_event` rejects coordinates outside the map (or non-integer); `set_map_tile` / `paint_map` reject layers outside 0-5; `add_event_command` rejects out-of-range `position` values instead of silently appending.
+- **System validation**: `set_variable_name` / `set_switch_name` reject out-of-range IDs instead of creating sparse arrays; `update_starting_position` checks that the map exists and the position is inside it.
+- **Null-safe search**: `search_actors`, `search_items`, `search_skills` no longer crash when `nickname` / `description` is missing from a record.
+- **Tests**: `test/cn-item-skill.test.mjs` (item/weapon/armor/skill creation) and `test/phase3.test.mjs` (new MCP tools, validation, index placement) — 38 tests total.
 
 ## Safety and Best Practices
 

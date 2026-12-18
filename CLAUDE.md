@@ -32,7 +32,7 @@ This is an MCP (Model Context Protocol) server that lets AI clients read/write R
 
 ## Key Patterns
 
-- **New entity IDs**: `Array.reduce` to find `maxId`, then `maxId + 1`. Spread caller data *first* so the generated `id` always wins.
+- **New entity IDs**: `Array.reduce` to find `maxId`, then `maxId + 1`. Spread caller data *first* so the generated `id` always wins. New records are placed at `array[id]` (padding with `null`) because RPG Maker indexes data arrays by id (`data[id].id === id`).
 - **Delete**: Sets array element to `null` (RPG Maker convention). Skill deletion blocks IDs 1-2 (Attack/Guard).
 - **Search**: Loads full array, case-insensitive filter on `name`/`description`/`nickname`.
 - **ESM imports**: Must use `.js` extensions (Node16 module resolution with `"type": "module"`).
@@ -49,20 +49,20 @@ Required env var: `RPGMAKER_PROJECT_PATH` — absolute path to an RPG Maker proj
 
 The `.mcp.json` in the project root registers this server for Claude Code. The `claude_desktop_config.json` (at `%APPDATA%\Claude\`) registers it for Claude Desktop — these are separate environments with separate configs.
 
-## Tool Inventory (37 exposed via MCP)
+## Tool Inventory (48 exposed via MCP)
 
 | Category | Count | Examples |
 |----------|-------|---------|
-| Actor | 5 | `get_actors`, `create_actor`, `search_actors` |
-| Item/Weapon/Armor | 6 | `get_items`, `get_weapons`, `update_item`, `search_items` |
-| Skill | 9 | `create_damage_skill`, `create_healing_skill`, `create_buff_skill`, `create_state_skill` |
-| Map/Event | 10 | `get_map`, `create_map`, `paint_map`, `create_map_event`, `add_event_command` |
+| Actor | 6 | `get_actors`, `create_actor`, `delete_actor`, `search_actors` |
+| Item/Weapon/Armor | 11 | `get_items`, `create_item`, `create_weapon`, `create_armor`, `update_item`, `update_weapon`, `update_armor`, `search_items` |
+| Skill | 10 | `create_damage_skill`, `create_healing_skill`, `create_buff_skill`, `create_debuff_skill`, `create_state_skill`, `delete_skill` |
+| Map/Event | 13 | `get_map`, `create_map`, `update_map`, `paint_map`, `set_map_tile`, `create_map_event`, `delete_map_event`, `add_event_command` |
 | System | 8 | `get_game_title`, `set_variable_name`, `update_starting_position` |
 
-Note: Several exported functions in tool modules (e.g., `deleteActor`, `updateMap`, `setMapTile`, `createDebuffSkill`) are **not wired** as MCP tools — they exist in source but have no tool definitions or dispatch cases.
+Note: A few exported helper functions in tool modules are still **not wired** as MCP tools (`getItem`, `getMapDimensions`, `updateSystem`, `getPartyMembers`, `updatePartyMembers`, `getStartingPosition`, `getTerms`, `updateBasicTerm`, `updateCommandTerm`). They exist in source but have no tool definitions or dispatch cases.
 
 ## Caveats
 
 - The server modifies RPG Maker JSON files directly; the RPG Maker editor must be closed to avoid file conflicts.
-- Some tool modules export functions not yet exposed as MCP tools (`deleteActor`, `updateMap`, `setMapTile`, `createDebuffSkill`, ...).
+- Some tool modules export helper functions not yet exposed as MCP tools (see Tool Inventory note).
 - `get_map` includes the full tile array by default — use `compact: true` for large maps.
